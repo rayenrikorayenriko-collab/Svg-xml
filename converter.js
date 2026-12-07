@@ -1,0 +1,526 @@
+/*
+ * converter.js — PNG (raster) -> SVG (vector) -> Alight Motion XML
+ *
+ * Alur:
+ *   1. Kuantisasi warna (k-means) + penelusuran kontur (crack-following)
+ *      menghasilkan poligon vektor untuk setiap warna.
+ *   2. Model vektor di-serialisasi menjadi SVG.
+ *   3. Model vektor di-serialisasi menjadi XML scene Alight Motion
+ *      (satu <shape> per warna, kontur lubang ditandai exclude="true").
+ *
+ * Skema XML mengikuti format project Alight Motion (ffver 106) yang
+ * sudah terverifikasi lewat export asli aplikasi.
+ *
+ * Modul ini bebas DOM supaya bisa dipakai di browser maupun diuji via Node.
+ */
+(function (global) {
+  'use strict';
+
+  // ---------------------------------------------------------------------------
+  // Util
+  // ---------------------------------------------------------------------------
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  function toHex2(v) {
+    const s = clamp(Math.round(v), 0, 255).toString(16).toUpperCase();
+    return s.length < 2 ? '0' + s : s;
+  }
+  function rgbToHex6(r, g, b) { return toHex2(r) + toHex2(g) + toHex2(b); }
+
+  // Format angka: maksimum 3 desimal, tanpa trailing zero, tanpa notasi ilmiah.
+  function fmt(v) {
+    if (!isFinite(v)) v = 0;
+    const r = Math.round(v * 1000) / 1000;
+    return String(r);
+  }
+
+  function xmlEscape(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Kuantisasi warna (k-means) — data masukan berupa {data,width,height} RGBA
+  // ---------------------------------------------------------------------------
+  function kmeans(samples, k, iters) {
+    // samples: array of [r,g,b]
+    const n = samples.length;
+    if (n === 0) return [];
+
+    // Kumpulkan warna unik lebih dulu (cepat untuk gambar flat).
+    const uniq = new Map();
+    for (let i = 0; i < n; i++) {
+      const s = samples[i];
+      const key = (s[0] << 16) | (s[1] << 8) | s[2];
+      uniq.set(key, (uniq.get(key) || 0) + 1);
+    }
+    if (uniq.size <= k) {
+      return Array.from(uniq.keys()).map(function (key) {
+        return [(key >> 16) & 255, (key >> 8) & 255, key & 255];
+      });
+    }
+
+    // k-means++ init
+    const centroids = [];
+    const first = samples[Math.floor(Math.random() * n)];
+    centroids.push([first[0], first[1], first[2]]);
+    const dist2 = new Float64Array(n);
+    for (let c = 1; c < k; c++) {
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        let best = Infinity;
+        for (let j = 0; j < centroids.length; j++) {
+          const dr = samples[i][0] - centroids[j][0];
+          const dg = samples[i][1] - centroids[j][1];
+          const db = samples[i][2] - centroids[j][2];
+          const d = dr * dr + dg * dg + db * db;
+          if (d < best) best = d;
+        }
+        dist2[i] = best;
+        sum += best;
+      }
+      let target = Math.random() * sum;
+      let pick = 0;
+      for (let i = 0; i < n; i++) {
+        target -= dist2[i];
+        if (target <= 0) { pick = i; break; }
+      }
+      const p = samples[pick];
+      centroids.push([p[0], p[1], p[2]]);
+    }
+
+    // Iterasi Lloyd
+    const sums = new Float64Array(k * 3);
+    const counts = new Int32Array(k);
+    for (let it = 0; it < (iters || 12); it++) {
+      sums.fill(0); counts.fill(0);
+      for (let i = 0; i < n; i++) {
+        const s = samples[i];
+        let best = Infinity, bi = 0;
+        for (let j = 0; j < k; j++) {
+          const dr = s[0] - centroids[j][0];
+          const dg = s[1] - centroids[j][1];
+          const db = s[2] - centroids[j][2];
+          const d = dr * dr + dg * dg + db * db;
+          if (d < best) { best = d; bi = j; }
+        }
+        sums[bi * 3] += s[0]; sums[bi * 3 + 1] += s[1]; sums[bi * 3 + 2] += s[2];
+        counts[bi]++;
+      }
+      for (let j = 0; j < k; j++) {
+        if (counts[j] > 0) {
+          centroids[j][0] = sums[j * 3] / counts[j];
+          centroids[j][1] = sums[j * 3 + 1] / counts[j];
+          centroids[j][2] = sums[j * 3 + 2] / counts[j];
+        }
+      }
+    }
+    return centroids;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Penelusuran kontur (crack-following) untuk satu label warna
+  // Mengembalikan array poligon; setiap poligon = flat array [x0,y0,x1,y1,...]
+  // ---------------------------------------------------------------------------
+  function traceLayer(labels, W, H, target) {
+    const edgeList = [];
+    const vmap = new Map();
+    const vkey = function (x, y) { return y * (W + 1) + x; };
+    function pushEdge(fx, fy, tx, ty, dir) {
+      const idx = edgeList.length;
+      edgeList.push({ fx: fx, fy: fy, tx: tx, ty: ty, dir: dir, used: false });
+      const k = vkey(fx, fy);
+      let a = vmap.get(k);
+      if (!a) { a = []; vmap.set(k, a); }
+      a.push(idx);
+    }
+
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      for (let x = 0; x < W; x++) {
+        if (labels[row + x] !== target) continue;
+        const up = y === 0 || labels[row - W + x] !== target;
+        const dn = y === H - 1 || labels[row + W + x] !== target;
+        const lf = x === 0 || labels[row + x - 1] !== target;
+        const rt = x === W - 1 || labels[row + x + 1] !== target;
+        if (up) pushEdge(x, y, x + 1, y, 0);          // arah E
+        if (rt) pushEdge(x + 1, y, x + 1, y + 1, 1);  // arah S
+        if (dn) pushEdge(x + 1, y + 1, x, y + 1, 2);  // arah W
+        if (lf) pushEdge(x, y + 1, x, y, 3);          // arah N
+      }
+    }
+
+    // Prioritas belokan: kanan, lurus, kiri, putar balik (menjaga region tetap terpisah)
+    const priority = [[1, 0, 3, 2], [2, 1, 0, 3], [3, 2, 1, 0], [0, 3, 2, 1]];
+    const contours = [];
+
+    for (let s = 0; s < edgeList.length; s++) {
+      if (edgeList[s].used) continue;
+      let cur = s;
+      const pts = [];
+      let guard = 0;
+      const limit = edgeList.length + 8;
+      while (cur >= 0 && !edgeList[cur].used && guard++ < limit) {
+        edgeList[cur].used = true;
+        const e = edgeList[cur];
+        pts.push(e.fx, e.fy);
+        const cand = vmap.get(vkey(e.tx, e.ty));
+        let next = -1;
+        if (cand) {
+          const pr = priority[e.dir];
+          for (let p = 0; p < pr.length && next < 0; p++) {
+            for (let c = 0; c < cand.length; c++) {
+              const idx = cand[c];
+              if (!edgeList[idx].used && edgeList[idx].dir === pr[p]) { next = idx; break; }
+            }
+          }
+        }
+        cur = next;
+      }
+      if (pts.length >= 6) contours.push(pts);
+    }
+    return contours;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Penyederhanaan poligon (Ramer–Douglas–Peucker)
+  // ---------------------------------------------------------------------------
+  function perpDist(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len === 0) return Math.hypot(px - ax, py - ay);
+    return Math.abs(dy * px - dx * py + bx * ay - by * ax) / len;
+  }
+
+  function rdp(points, eps) {
+    const n = points.length;
+    if (n < 3) return points.slice();
+    const a = points[0], b = points[n - 1];
+    let maxD = 0, idx = 0;
+    for (let i = 1; i < n - 1; i++) {
+      const d = perpDist(points[i][0], points[i][1], a[0], a[1], b[0], b[1]);
+      if (d > maxD) { maxD = d; idx = i; }
+    }
+    if (maxD > eps) {
+      const left = rdp(points.slice(0, idx + 1), eps);
+      const right = rdp(points.slice(idx), eps);
+      return left.slice(0, -1).concat(right);
+    }
+    return [a, b];
+  }
+
+  function simplifyClosed(flat, eps) {
+    const n = flat.length / 2;
+    const pts = [];
+    for (let i = 0; i < n; i++) pts.push([flat[i * 2], flat[i * 2 + 1]]);
+    if (n < 4) return pts;
+    // Pisah di titik terjauh dari titik pertama agar RDP stabil untuk poligon tertutup.
+    let far = 0, fd = -1;
+    for (let i = 1; i < n; i++) {
+      const dx = pts[i][0] - pts[0][0], dy = pts[i][1] - pts[0][1];
+      const d = dx * dx + dy * dy;
+      if (d > fd) { fd = d; far = i; }
+    }
+    const chain1 = pts.slice(0, far + 1);
+    const chain2 = pts.slice(far).concat([pts[0]]);
+    const s1 = rdp(chain1, eps);
+    const s2 = rdp(chain2, eps);
+    const merged = s1.concat(s2.slice(1, s2.length - 1));
+    return merged.length >= 3 ? merged : pts;
+  }
+
+  function polygonArea(pts) {
+    let a = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+    }
+    return Math.abs(a) / 2;
+  }
+
+  function bboxOf(pts) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const x = pts[i][0], y = pts[i][1];
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    return [x0, y0, x1, y1];
+  }
+
+  function pointInPolygon(px, py, pts) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const xi = pts[i][0], yi = pts[i][1];
+      const xj = pts[j][0], yj = pts[j][1];
+      if (((yi > py) !== (yj > py)) &&
+          (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  // Titik yang dijamin berada di dalam poligon sederhana.
+  function interiorPoint(pts) {
+    const bb = bboxOf(pts);
+    for (let t = 0; t < 8; t++) {
+      const y = bb[1] + (bb[3] - bb[1]) * ((t + 1) / 9);
+      const xs = [];
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const yi = pts[i][1], yj = pts[j][1];
+        if ((yi <= y && yj > y) || (yj <= y && yi > y)) {
+          const x = pts[i][0] + (y - yi) / (yj - yi) * (pts[j][0] - pts[i][0]);
+          xs.push(x);
+        }
+      }
+      if (xs.length >= 2) {
+        xs.sort(function (a, b) { return a - b; });
+        return [(xs[0] + xs[1]) / 2, y];
+      }
+    }
+    return pts[0];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Vectorize: raster -> model vektor
+  // ---------------------------------------------------------------------------
+  function vectorize(img, opts) {
+    opts = opts || {};
+    const W = img.width | 0, H = img.height | 0;
+    const data = img.data;
+    const alphaThreshold = opts.alphaThreshold == null ? 128 : opts.alphaThreshold;
+    const colorCount = clamp(opts.colorCount || 8, 2, 24);
+    const minArea = opts.minArea == null ? 4 : opts.minArea;
+    const eps = opts.simplify == null ? 1.0 : opts.simplify;
+    const removeBackground = !!opts.removeBackground;
+    const bgTolerance = opts.bgTolerance == null ? 30 : opts.bgTolerance;
+
+    const N = W * H;
+    const transparent = new Uint8Array(N);
+
+    // Deteksi alpha
+    let hasAlpha = false;
+    for (let i = 0; i < N; i++) {
+      if (data[i * 4 + 3] < 255) { hasAlpha = true; break; }
+    }
+
+    if (hasAlpha) {
+      for (let i = 0; i < N; i++) {
+        if (data[i * 4 + 3] < alphaThreshold) transparent[i] = 1;
+      }
+    } else if (removeBackground) {
+      // Ambil rata-rata 4 sudut sebagai warna latar
+      const corners = [0, W - 1, (H - 1) * W, (H - 1) * W + (W - 1)];
+      let cr = 0, cg = 0, cb = 0;
+      for (let c = 0; c < corners.length; c++) {
+        cr += data[corners[c] * 4]; cg += data[corners[c] * 4 + 1]; cb += data[corners[c] * 4 + 2];
+      }
+      cr /= corners.length; cg /= corners.length; cb /= corners.length;
+      const tol2 = bgTolerance * bgTolerance;
+      for (let i = 0; i < N; i++) {
+        const dr = data[i * 4] - cr, dg = data[i * 4 + 1] - cg, db = data[i * 4 + 2] - cb;
+        if (dr * dr + dg * dg + db * db <= tol2) transparent[i] = 1;
+      }
+    }
+
+    // Sampel untuk k-means
+    const samples = [];
+    const sampleCap = 20000;
+    let opaqueCount = 0;
+    for (let i = 0; i < N; i++) if (!transparent[i]) opaqueCount++;
+    const stride = Math.max(1, Math.floor(opaqueCount / sampleCap));
+    let counter = 0;
+    for (let i = 0; i < N; i++) {
+      if (transparent[i]) continue;
+      if ((counter++ % stride) === 0) samples.push([data[i * 4], data[i * 4 + 1], data[i * 4 + 2]]);
+    }
+
+    if (samples.length === 0) {
+      return { width: W, height: H, colors: [], stats: { contours: 0, points: 0, colors: 0, opaque: 0 } };
+    }
+
+    const centroids = kmeans(samples, colorCount, 12);
+    const k = centroids.length;
+
+    // label pixel -> indeks centroid (-1 = transparan)
+    const labels = new Int16Array(N);
+    for (let i = 0; i < N; i++) {
+      if (transparent[i]) { labels[i] = -1; continue; }
+      const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+      let best = Infinity, bi = 0;
+      for (let j = 0; j < k; j++) {
+        const dr = r - centroids[j][0], dg = g - centroids[j][1], db = b - centroids[j][2];
+        const d = dr * dr + dg * dg + db * db;
+        if (d < best) { best = d; bi = j; }
+      }
+      labels[i] = bi;
+    }
+
+    // Telusuri kontur tiap warna, lalu tandai lubang via kedalaman nesting.
+    const colors = [];
+    let totalContours = 0, totalPoints = 0;
+
+    for (let c = 0; c < k; c++) {
+      const raw = traceLayer(labels, W, H, c);
+      const contours = [];
+      for (let r = 0; r < raw.length; r++) {
+        const pts = simplifyClosed(raw[r], eps);
+        if (pts.length < 3) continue;
+        const area = polygonArea(pts);
+        if (area < minArea) continue;
+        contours.push({ points: pts, area: area, bbox: bboxOf(pts), exclude: false });
+      }
+      if (!contours.length) continue;
+
+      // Kedalaman nesting (jumlah kontur lain yang membungkus) -> exclude ganjil
+      for (let i = 0; i < contours.length; i++) {
+        const A = contours[i];
+        const ip = interiorPoint(A.points);
+        let depth = 0;
+        for (let j = 0; j < contours.length; j++) {
+          if (i === j) continue;
+          const B = contours[j];
+          if (B.bbox[0] <= A.bbox[0] && B.bbox[1] <= A.bbox[1] &&
+              B.bbox[2] >= A.bbox[2] && B.bbox[3] >= A.bbox[3]) {
+            if (pointInPolygon(ip[0], ip[1], B.points)) depth++;
+          }
+        }
+        A.exclude = (depth % 2) === 1;
+      }
+
+      let area = 0, points = 0;
+      for (let i = 0; i < contours.length; i++) { area += contours[i].area; points += contours[i].points.length; }
+      colors.push({
+        index: c + 1,
+        r: Math.round(centroids[c][0]),
+        g: Math.round(centroids[c][1]),
+        b: Math.round(centroids[c][2]),
+        hex: rgbToHex6(centroids[c][0], centroids[c][1], centroids[c][2]),
+        contours: contours,
+        area: area
+      });
+      totalContours += contours.length;
+      totalPoints += points;
+    }
+
+    colors.sort(function (a, b) { return b.area - a.area; });
+    for (let i = 0; i < colors.length; i++) colors[i].index = i + 1;
+
+    return {
+      width: W,
+      height: H,
+      colors: colors,
+      stats: { contours: totalContours, points: totalPoints, colors: colors.length, opaque: opaqueCount }
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Serialisasi SVG
+  // ---------------------------------------------------------------------------
+  function buildSVG(model, opts) {
+    opts = opts || {};
+    const outW = Math.max(1, Math.round(opts.outWidth || model.width));
+    const outH = Math.max(1, Math.round(opts.outHeight || model.height));
+    const sx = outW / model.width, sy = outH / model.height;
+
+    const parts = [];
+    for (let i = 0; i < model.colors.length; i++) {
+      const col = model.colors[i];
+      const subs = [];
+      for (let j = 0; j < col.contours.length; j++) {
+        const pts = col.contours[j].points;
+        let d = 'M' + fmt(pts[0][0] * sx) + ' ' + fmt(pts[0][1] * sy);
+        for (let p = 1; p < pts.length; p++) d += 'L' + fmt(pts[p][0] * sx) + ' ' + fmt(pts[p][1] * sy);
+        d += 'Z';
+        subs.push(d);
+      }
+      parts.push('<path fill="#' + col.hex + '" fill-rule="evenodd" d="' + subs.join('') + '"/>');
+    }
+
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<svg xmlns="http://www.w3.org/2000/svg" width="' + outW + '" height="' + outH +
+      '" viewBox="0 0 ' + outW + ' ' + outH + '">\n' +
+      parts.join('\n') + '\n</svg>';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Serialisasi XML Alight Motion
+  // ---------------------------------------------------------------------------
+  function buildAMXML(model, opts) {
+    opts = opts || {};
+    const outW = Math.max(1, Math.round(opts.outWidth || model.width));
+    const outH = Math.max(1, Math.round(opts.outHeight || model.height));
+    const sx = outW / model.width, sy = outH / model.height;
+    const cx = outW / 2, cy = outH / 2;
+
+    const duration = clamp(Math.round(opts.duration || 3000), 1, 86400000);
+    const fps = clamp(Math.round(opts.fps || 30), 1, 240);
+    const title = xmlEscape(opts.title || 'PNG to AM');
+    const bgcolor = (opts.bgcolor || '#FFFFFFFF').toUpperCase();
+    const modifiedTime = opts.modifiedTime || Date.now();
+
+    const lines = [];
+    lines.push("<?xml version='1.0' encoding='UTF-8' ?>");
+    lines.push('<scene title="' + title + '"' +
+      ' width="' + outW + '" height="' + outH + '"' +
+      ' exportWidth="' + outW + '" exportHeight="' + outH + '"' +
+      ' bgcolor="' + bgcolor + '"' +
+      ' totalTime="' + duration + '" fps="' + fps + '"' +
+      ' modifiedTime="' + modifiedTime + '"' +
+      ' precompose="dynamicResolution" amver="1028425" ffver="106"' +
+      ' am="com.alightcreative.motion/5.0.273.1028425" amplatform="android"' +
+      ' retime="freeze" retimeAdaptFPS="false">');
+
+    let id = 1;
+    for (let i = 0; i < model.colors.length; i++) {
+      const col = model.colors[i];
+      const label = 'Warna ' + String(col.index).padStart(2, '0') + ' - #' + col.hex;
+      lines.push('  <shape id="' + (id++) + '" label="' + xmlEscape(label) +
+        '" startTime="0" endTime="' + duration + '" fillType="color" mediaFillMode="fill">');
+      lines.push('    <transform>');
+      lines.push('      <location value="' + fmt(cx) + ',' + fmt(cy) + ',0.000000" />');
+      lines.push('    </transform>');
+      lines.push('    <fillColor value="#FF' + col.hex + '" />');
+      lines.push('    <path>');
+      for (let j = 0; j < col.contours.length; j++) {
+        const ct = col.contours[j];
+        const pts = ct.points;
+        let d = 'M ' + fmt(pts[0][0] * sx - cx) + ' ' + fmt(pts[0][1] * sy - cy);
+        for (let p = 1; p < pts.length; p++) {
+          d += ' L ' + fmt(pts[p][0] * sx - cx) + ' ' + fmt(pts[p][1] * sy - cy);
+        }
+        d += ' Z';
+        lines.push('      <contour' + (ct.exclude ? ' exclude="true"' : '') + ' d="' + d + '" />');
+      }
+      lines.push('    </path>');
+      lines.push('  </shape>');
+    }
+
+    lines.push('</scene>');
+    return lines.join('\n');
+  }
+
+  // ---------------------------------------------------------------------------
+  // API utama
+  // ---------------------------------------------------------------------------
+  function convert(img, opts) {
+    const model = vectorize(img, opts);
+    const svg = buildSVG(model, opts);
+    const xml = buildAMXML(model, opts);
+    return { model: model, svg: svg, xml: xml, stats: model.stats };
+  }
+
+  const api = {
+    convert: convert,
+    vectorize: vectorize,
+    buildSVG: buildSVG,
+    buildAMXML: buildAMXML
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (global) global.PNG2AM = api;
+})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this));
