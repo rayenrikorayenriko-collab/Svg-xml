@@ -141,6 +141,25 @@
   partsControl.addEventListener('input', updatePartsWarning); updatePartsWarning();
   bindRange('corner', 'cornerVal', 0, '\u00B0');
 
+  // Preset gaya mengatur titik awal; seluruh slider tetap bisa diubah manual.
+  var styleSelect = document.getElementById('svgStyle');
+  var styleHint = document.getElementById('styleHint');
+  var stylePresets = {
+    lite:   { colors: 6,  detail: 1.8, mergeTolerance: 48, minArea: 1, hint: 'Lite: bentuk utama dan warna solid, hasil paling ringan. Detail kecil boleh disederhanakan.' },
+    medium: { colors: 12, detail: 0.9, mergeTolerance: 28, minArea: 0, hint: 'Sedang: gaya cartoon/anime, warna rata, kontur halus, detail karakter tetap dijaga.' },
+    ultra:  { colors: 24, detail: 0.35, mergeTolerance: 12, minArea: 0, hint: 'Ultra: detail anime lebih rapat dan presisi, tetap ilustratif/cartoon, bukan fotorealistis.' }
+  };
+  function applyStylePreset() {
+    var preset = stylePresets[styleSelect.value] || stylePresets.medium;
+    ['colors','detail','mergeTolerance'].forEach(function (id) {
+      var el = document.getElementById(id); el.value = preset[id]; el.dispatchEvent(new Event('input'));
+    });
+    document.getElementById('minArea').value = preset.minArea;
+    styleHint.textContent = preset.hint;
+  }
+  styleSelect.addEventListener('change', applyStylePreset);
+  applyStylePreset();
+
   // Slider ketajaman hanya relevan bila kurva melengkung aktif.
   var curvesEl = document.getElementById('curves');
   var cornerEl = document.getElementById('corner');

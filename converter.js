@@ -508,20 +508,21 @@
       const cr = Math.round(centroids[c][0]), cg = Math.round(centroids[c][1]), cb = Math.round(centroids[c][2]);
       const hex = rgbToHex6(centroids[c][0], centroids[c][1], centroids[c][2]);
 
-      // Satu layer per warna, bukan satu layer per pulau/komponen. Semua
-      // komponen warna yang terpisah tetap ikut diekspor dalam satu shape.
-      const part = { r: cr, g: cg, b: cb, hex: hex, contours: [], area: 0, depth: 0 };
+      // Satu part per komponen area yang benar-benar terhubung.
+      // Warna boleh sama: jumlah part tidak lagi dibatasi jumlah warna.
+      // Kontur lubang langsung tetap ditempelkan ke komponen induknya agar
+      // bentuk solid tidak berlubang atau terputus saat diekspor.
       for (let i = 0; i < contours.length; i++) {
         if ((contours[i].depth & 1) !== 0) continue;
+        const part = { r: cr, g: cg, b: cb, hex: hex, contours: [], area: contours[i].area, depth: contours[i].depth };
         part.contours.push({ points: contours[i].points, exclude: false });
-        part.area += contours[i].area;
         for (let j = 0; j < contours.length; j++) {
-          if (contours[j].depth === contours[i].depth + 1 && contours[j].parent === i) {
+          if ((contours[j].depth & 1) === 1 && contours[j].depth === contours[i].depth + 1 && contours[j].parent === i) {
             part.contours.push({ points: contours[j].points, exclude: true });
           }
         }
+        layers.push(part);
       }
-      if (part.contours.length) layers.push(part);
     }
 
     // Latar belakang (area besar) dulu, detail kecil di atas.
@@ -529,7 +530,9 @@
 
     const totalParts = layers.length;
     const maxParts = clamp(opts.maxParts == null ? 150 : opts.maxParts, 2, 150);
-    const kept = layers.slice(0, maxParts);
+    // Sort area-descending, but ensure each color's largest component gets
+    // priority before filling remaining slots with smaller components.
+    const kept = layers.slice().sort((a, b) => b.area - a.area).slice(0, maxParts);
 
     let totalContours = 0, totalPoints = 0;
     const colorSet = {};

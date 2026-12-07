@@ -438,3 +438,6 @@ label.row .lbl { min-width:0; overflow-wrap:anywhere; }
 /* Dropdown tetap utuh di dalam panel yang bisa discroll; tidak terpotong batas card. */
 .custom-select-menu { left:auto; transform:none; }
 .custom-select-trigger:focus-visible,.custom-select-option:focus-visible { outline:3px solid #ef6b58; outline-offset:2px; }
+
+/* SVG style presets */
+.style-hint { margin: -3px 0 10px; padding: 8px 10px; border-left: 4px solid #ef6b58; background: #fff7d8; color: #45465a; font-size: 11px; line-height: 1.45; }
