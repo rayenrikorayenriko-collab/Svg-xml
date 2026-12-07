@@ -28,6 +28,10 @@
           <input type="range" id="colors" min="1" max="34" value="8" />
           <span class="val" id="colorsVal">8</span>
         </label>
+        <label class="row"><span class="lbl">Gabung warna mirip</span>
+          <input type="range" id="mergeTolerance" min="0" max="60" step="1" value="36" />
+          <span class="val" id="mergeToleranceVal">36</span>
+        </label>
         <label class="row"><span class="lbl">Detail (0,3 = paling detail)</span>
           <input type="range" id="detail" min="0.3" max="4" step="0.1" value="1" />
           <span class="val" id="detailVal">1.0</span>
@@ -49,7 +53,7 @@
         </label>
 
         <label class="row"><span class="lbl">Abaikan area kecil (px&sup2;)</span>
-          <input type="number" id="minArea" min="0" max="200" step="1" value="4" />
+          <input type="number" id="minArea" min="0" max="200" step="1" value="0" />
         </label>
         <label class="row"><span class="lbl">Toleransi hapus latar (lebih tinggi = lebih agresif)</span>
           <input type="range" id="bgTolerance" min="5" max="100" step="1" value="30" />

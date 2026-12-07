@@ -116,6 +116,32 @@
     return centroids;
   }
 
+  // Gabungkan centroid yang sangat berdekatan agar variasi hitam/abu gelap
+  // atau warna anti-alias tidak menjadi layer warna terpisah.
+  function mergeSimilarColors(centroids, tolerance) {
+    const n = centroids.length;
+    if (n < 2 || tolerance <= 0) return centroids;
+    const parent = new Int32Array(n);
+    for (let i = 0; i < n; i++) parent[i] = i;
+    function root(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+    const limit2 = tolerance * tolerance * 3;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const dr = centroids[i][0] - centroids[j][0];
+      const dg = centroids[i][1] - centroids[j][1];
+      const db = centroids[i][2] - centroids[j][2];
+      if (dr*dr + dg*dg + db*db <= limit2) {
+        const a = root(i), b = root(j); if (a !== b) parent[b] = a;
+      }
+    }
+    const groups = new Map();
+    for (let i = 0; i < n; i++) {
+      const r = root(i); let g = groups.get(r);
+      if (!g) { g = [0,0,0,0]; groups.set(r,g); }
+      g[0] += centroids[i][0]; g[1] += centroids[i][1]; g[2] += centroids[i][2]; g[3]++;
+    }
+    return Array.from(groups.values()).map(g => [g[0]/g[3], g[1]/g[3], g[2]/g[3]]);
+  }
+
   // ---------------------------------------------------------------------------
   // Penelusuran kontur (crack-following) untuk satu label warna
   // Mengembalikan array poligon; setiap poligon = flat array [x0,y0,x1,y1,...]
@@ -352,7 +378,7 @@
     const alphaThreshold = opts.alphaThreshold == null ? 128 : opts.alphaThreshold;
     const colorCount = clamp(opts.colorCount == null ? 8 : opts.colorCount, 1, 34);
     const minArea = opts.minArea == null ? 4 : opts.minArea;
-    const eps = opts.simplify == null ? 1.0 : opts.simplify;
+    const eps = clamp(opts.simplify == null ? 0.8 : opts.simplify, 0.1, 4.0);
     const removeBackground = !!opts.removeBackground;
     const bgTolerance = opts.bgTolerance == null ? 30 : opts.bgTolerance;
 
@@ -424,7 +450,8 @@
         stats: { parts: 0, totalParts: 0, contours: 0, points: 0, colors: 0, opaque: 0 } };
     }
 
-    const centroids = kmeans(samples, colorCount, 12);
+    const rawCentroids = kmeans(samples, colorCount, 16);
+    const centroids = mergeSimilarColors(rawCentroids, clamp(opts.mergeTolerance == null ? 36 : opts.mergeTolerance, 0, 60));
     const k = centroids.length;
 
     // label pixel -> indeks centroid (-1 = transparan)

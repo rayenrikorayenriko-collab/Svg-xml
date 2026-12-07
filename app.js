@@ -78,13 +78,18 @@
       item.addEventListener('click', function () {
         select.selectedIndex = index;
         select.dispatchEvent(new Event('change', { bubbles: true }));
-        sync(); wrap.classList.remove('open'); trigger.focus();
+        sync(); wrap.classList.remove('open'); var card = wrap.closest('.card'); if (card) card.style.zIndex = ''; trigger.focus();
       });
       menu.appendChild(item);
     });
     trigger.addEventListener('click', function () {
-      document.querySelectorAll('.custom-select.open').forEach(function (other) { if (other !== wrap) other.classList.remove('open'); });
+      document.querySelectorAll('.custom-select.open').forEach(function (other) { if (other !== wrap) { other.classList.remove('open'); var oldCard = other.closest('.card'); if (oldCard) oldCard.style.zIndex = ''; } });
       wrap.classList.toggle('open');
+      if (wrap.classList.contains('open')) {
+        var card = wrap.closest('.card');
+        if (card) card.style.zIndex = '3000';
+        menu.scrollTop = 0;
+      } else { var cardClosed = wrap.closest('.card'); if (cardClosed) cardClosed.style.zIndex = ''; }
     });
     select.addEventListener('change', sync);
     select.classList.add('native-select-hidden');
@@ -94,7 +99,7 @@
   });
   document.addEventListener('click', function (event) {
     if (!event.target.closest || !event.target.closest('.custom-select')) {
-      document.querySelectorAll('.custom-select.open').forEach(function (wrap) { wrap.classList.remove('open'); });
+      document.querySelectorAll('.custom-select.open').forEach(function (wrap) { wrap.classList.remove('open'); var card = wrap.closest('.card'); if (card) card.style.zIndex = ''; });
     }
   });
 
@@ -126,6 +131,7 @@
   bindRange('detail', 'detailVal', 1);
   bindRange('parts', 'partsVal', 0);
   bindRange('bgTolerance', 'bgToleranceVal', 0);
+  bindRange('mergeTolerance', 'mergeToleranceVal', 0);
   var partsControl = document.getElementById('parts');
   var partsWarning = document.createElement('div');
   partsWarning.id = 'partsWarning';
@@ -185,63 +191,61 @@
     if (fileInput.files && fileInput.files[0]) loadFile(fileInput.files[0]);
   });
 
-  // Auto Setting: estimasi palet dengan galat kuantisasi, bukan jumlah
-  // warna mentah. Ini menghindari rekomendasi 6 warna untuk gambar hitam-putih
-  // yang hanya memiliki banyak piksel anti-alias.
+  // Auto Setting adaptif: pisahkan gambar flat/monokrom dari ilustrasi bergradasi.
+  // Anti-alias di tepi hitam-putih tidak dihitung sebagai banyak warna inti.
   var autoBtn = document.getElementById('autoSettings');
   var autoInfo = document.getElementById('autoInfo');
   autoBtn.addEventListener('click', function () {
     if (!imgEl) { autoInfo.textContent = 'Impor gambar terlebih dahulu.'; return; }
     var sample = document.createElement('canvas');
-    var sw = 128, sh = Math.max(32, Math.round(128 * imgEl.naturalHeight / imgEl.naturalWidth));
-    if (sh > 128) { sh = 128; sw = Math.max(32, Math.round(128 * imgEl.naturalWidth / imgEl.naturalHeight)); }
+    var sw = 160, sh = Math.max(32, Math.round(160 * imgEl.naturalHeight / imgEl.naturalWidth));
+    if (sh > 160) { sh = 160; sw = Math.max(32, Math.round(160 * imgEl.naturalWidth / imgEl.naturalHeight)); }
     sample.width = sw; sample.height = sh;
     var ctx = sample.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(imgEl, 0, 0, sw, sh);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, sw, sh); ctx.drawImage(imgEl, 0, 0, sw, sh);
     var px = ctx.getImageData(0, 0, sw, sh).data;
-    var samples = [], edges = 0, opaque = 0, chroma = 0;
+    var samples = [], chroma = 0, edgeEnergy = 0, grayBins = new Uint32Array(16), total = 0;
     for (var y = 0; y < sh; y++) for (var x = 0; x < sw; x++) {
-      var i = (y * sw + x) * 4; if (px[i + 3] < 16) continue;
-      var r = px[i], g = px[i+1], b = px[i+2];
-      samples.push([r,g,b]); opaque++; chroma += Math.max(r,g,b)-Math.min(r,g,b);
-      if (x) { var l=i-4; if (Math.abs(r-px[l])+Math.abs(g-px[l+1])+Math.abs(b-px[l+2]) > 72) edges++; }
-      if (y) { var u=i-sw*4; if (Math.abs(r-px[u])+Math.abs(g-px[u+1])+Math.abs(b-px[u+2]) > 72) edges++; }
+      var i = (y * sw + x) * 4, r = px[i], g = px[i+1], b = px[i+2];
+      samples.push([r,g,b]); total++;
+      chroma += Math.max(r,g,b) - Math.min(r,g,b);
+      var lum = Math.round((r * 0.2126 + g * 0.7152 + b * 0.0722) / 16);
+      grayBins[Math.min(15, lum)]++;
+      if (x) { var l=i-4; edgeEnergy += Math.abs(r-px[l])+Math.abs(g-px[l+1])+Math.abs(b-px[l+2]); }
+      if (y) { var u=i-sw*4; edgeEnergy += Math.abs(r-px[u])+Math.abs(g-px[u+1])+Math.abs(b-px[u+2]); }
     }
-    if (!samples.length) { autoInfo.textContent = 'Gambar tidak memiliki area yang dapat dianalisis.'; return; }
-    var rms = Infinity, chosen = 2;
-    for (var k = 1; k <= 12; k++) {
-      var centers = window.PNG2AM.kmeans(samples, k, 18);
-      var err = 0;
-      for (var q = 0; q < samples.length; q++) {
-        var best = Infinity;
-        for (var c = 0; c < centers.length; c++) {
-          var dr=samples[q][0]-centers[c][0], dg=samples[q][1]-centers[c][1], db=samples[q][2]-centers[c][2];
-          var d=dr*dr+dg*dg+db*db; if (d<best) best=d;
-        }
-        err += best;
-      }
-      rms = Math.sqrt(err / samples.length / 3);
-      if (rms <= 17) { chosen = k; break; }
-      chosen = k;
+    var avgChroma = chroma / Math.max(1,total);
+    var mono = avgChroma < 11;
+    var dark = 0, light = 0, mid = 0;
+    for (var bi=0; bi<16; bi++) { if (bi <= 4) dark += grayBins[bi]; else if (bi >= 11) light += grayBins[bi]; else mid += grayBins[bi]; }
+    var colors;
+    if (mono && dark / total > 0.025 && light / total > 0.025 && mid / total < 0.42) colors = 2;
+    else if (mono) colors = mid / total > 0.30 ? 4 : 3;
+    else {
+      var centers = window.PNG2AM.kmeans(samples, 12, 16);
+      var distinct = [];
+      centers.forEach(function (c) {
+        var near = distinct.some(function (d) { var dr=c[0]-d[0],dg=c[1]-d[1],db=c[2]-d[2]; return dr*dr+dg*dg+db*db < 625; });
+        if (!near) distinct.push(c);
+      });
+      colors = Math.max(3, Math.min(34, distinct.length + (edgeEnergy / Math.max(1,total*6) > 22 ? 2 : 0)));
     }
-    var edgeRatio = edges / Math.max(1, opaque * 2);
-    var avgChroma = chroma / opaque;
-    var colors = avgChroma < 9 ? Math.max(2, Math.min(4, chosen)) : Math.max(2, Math.min(34, chosen + (rms > 25 ? 2 : 0)));
-    if (avgChroma < 5 && rms < 20) colors = Math.min(3, colors);
-    var detail = edgeRatio > .20 ? 0.65 : (edgeRatio > .10 ? 0.9 : 1.5);
-    var parts = Math.max(24, Math.min(150, Math.round(24 + edgeRatio * 180)));
-    var minArea = edgeRatio > .18 ? 0 : (edgeRatio > .09 ? 1 : 2);
-    var work = (imgEl.naturalWidth > 1800 || imgEl.naturalHeight > 1800) ? '1024' : '768';
+    var edgeRatio = edgeEnergy / Math.max(1, total * 6);
+    var detail = edgeRatio > 35 ? 0.6 : (edgeRatio > 18 ? 0.8 : 1.1);
+    var parts = Math.max(24, Math.min(150, Math.round(28 + Math.min(1, edgeRatio / 55) * 72)));
+    var minArea = 0; // jangan buang komponen kecil yang mungkin merupakan detail karakter/tulisan.
+    var work = (imgEl.naturalWidth > 2200 || imgEl.naturalHeight > 2200) ? '1024' : '768';
     document.getElementById('colors').value = colors;
     document.getElementById('detail').value = detail.toFixed(1);
     document.getElementById('parts').value = parts;
     document.getElementById('minArea').value = minArea;
-    document.getElementById('bgTolerance').value = 28;
+    document.getElementById('bgTolerance').value = 24;
+    document.getElementById('mergeTolerance').value = 36;
     document.getElementById('work').value = work;
-    ['colors','detail','parts','bgTolerance'].forEach(function (id) { document.getElementById(id).dispatchEvent(new Event('input')); });
+    ['colors','detail','parts','bgTolerance','mergeTolerance'].forEach(function (id) { document.getElementById(id).dispatchEvent(new Event('input')); });
     document.getElementById('work').dispatchEvent(new Event('change'));
     updatePartsWarning();
-    autoInfo.textContent = 'Auto: ' + colors + ' warna, detail ' + detail.toFixed(1) + ', resolusi ' + work + ' px. Nilai bisa disesuaikan lagi.';
+    autoInfo.textContent = 'Auto: ' + colors + ' warna' + (mono ? ' (monokrom)' : '') + ', detail ' + detail.toFixed(1) + ', area kecil dipertahankan.';
   });
 
   function loadFile(file) {
@@ -278,9 +282,8 @@
     c.width = cw; c.height = ch;
     var ctx = c.getContext('2d');
     var removeBg = document.getElementById('removeBg').checked;
-    // Background OFF: selalu kompositkan ke bidang putih utuh. Background ON:
-    // isi letterbox dengan warna rata-rata empat sudut gambar agar flood-fill
-    // bisa mengenali latar meskipun rasio kanvas berbeda dari rasio foto.
+    // OFF: bidang kerja dibuat opak dan seluruh foto dikompositkan ke dalamnya;
+    // tidak ada pixel/alpha yang dihapus. ON: latar letterbox memakai warna tepi.
     if (removeBg) {
       var sample = document.createElement('canvas'); sample.width = 4; sample.height = 1;
       var sx = sample.getContext('2d'); sx.fillStyle = '#FFFFFF'; sx.fillRect(0,0,4,1);
@@ -323,6 +326,7 @@
           maxParts: parseInt(document.getElementById('parts').value, 10) || 12,
           removeBackground: document.getElementById('removeBg').checked,
           bgTolerance: parseInt(document.getElementById('bgTolerance').value, 10) || 30,
+          mergeTolerance: parseInt(document.getElementById('mergeTolerance').value, 10),
           outWidth: outWidth,
           outHeight: outHeight,
           title: document.getElementById('title').value || 'PNG ke AM',

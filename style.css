@@ -373,7 +373,9 @@ code {
 body { background-color: #fffdf4; background-image: radial-gradient(#d8d3c2 0.8px, transparent 0.8px); background-size: 13px 13px; }
 header { background: #252945; border-bottom: 5px solid #ffcc32; }
 .mark { background: #ffcc32; color: #252945; border: 2px solid #fff; box-shadow: 3px 3px 0 #ef6b58; border-radius: 10px; }
-.card { border-radius: 13px; overflow: hidden; box-shadow: 5px 5px 0 #252945; }
+.card { border-radius: 13px; overflow: visible; position:relative; box-shadow: 5px 5px 0 #252945; }
+.card h2 { border-radius: 11px 11px 0 0; }
+.card .body { border-radius: 0 0 11px 11px; }
 .card h2 { background: #ffe48a; }
 .card:nth-of-type(2) h2 { background: #b8e7ff; }
 .card:nth-of-type(3) h2 { background: #ffc5b9; }
@@ -414,7 +416,7 @@ select { appearance:none; -webkit-appearance:none; border:2px solid #252945; bor
 .custom-select { position:relative; display:inline-block; min-width:112px; max-width:100%; }
 .custom-select-trigger { width:100%; min-height:38px; padding:7px 32px 7px 10px; text-align:left; color:#20233b; background:#fff; border:2px solid #252945; border-radius:7px; font:600 13px inherit; position:relative; }
 .custom-select-trigger:after { content:""; position:absolute; right:11px; top:13px; width:8px; height:8px; border-right:2px solid #252945; border-bottom:2px solid #252945; transform:rotate(45deg); }
-.custom-select-menu { display:none; position:absolute; z-index:50; top:calc(100% + 5px); right:0; min-width:100%; max-height:220px; overflow:auto; padding:5px; background:#fffdf4; border:2px solid #252945; border-radius:9px; box-shadow:4px 4px 0 #252945; }
+.custom-select-menu { display:none; position:absolute; z-index:10000; top:calc(100% + 5px); right:0; min-width:100%; max-height:min(220px, 38vh); overflow:auto; overscroll-behavior:contain; padding:5px; background:#fffdf4; border:2px solid #252945; border-radius:9px; box-shadow:4px 4px 0 #252945; }
 .custom-select.open .custom-select-menu { display:block; }
 .custom-select-option { display:block; width:100%; padding:8px 10px; border:0; border-radius:5px; background:transparent; color:#20233b; text-align:left; white-space:nowrap; font:600 13px inherit; box-shadow:none; }
 .custom-select-option:hover,.custom-select-option.selected { background:#ffe48a; color:#20233b; transform:none; box-shadow:none; }
@@ -423,10 +425,16 @@ select { appearance:none; -webkit-appearance:none; border:2px solid #252945; bor
 .custom-select-option { font-family:inherit; font-size:13px; font-weight:600; }
 
 /* Perbaikan dropdown resolusi agar tidak tertutup card berikutnya */
-.card:has(.custom-select.open) { position:relative; z-index:300; }
+.card:has(.custom-select.open) { position:relative; z-index:3000; }
+.panel-left { position:relative; isolation:isolate; }
+.panel-left:has(.custom-select.open) { isolation:auto; }
 .custom-select { flex:0 0 112px; width:112px; min-width:112px; }
-.custom-select.open { z-index:500; }
+.custom-select.open { z-index:10001; }
 .custom-select-menu { z-index:9999; max-width:min(240px, calc(100vw - 48px)); }
 label.row { min-width:0; }
 label.row .lbl { min-width:0; overflow-wrap:anywhere; }
 @media(max-width:880px) { .card:has(.custom-select.open) { z-index:300; } .custom-select { flex-basis:112px; } }
+
+/* Dropdown tetap utuh di dalam panel yang bisa discroll; tidak terpotong batas card. */
+.custom-select-menu { left:auto; transform:none; }
+.custom-select-trigger:focus-visible,.custom-select-option:focus-visible { outline:3px solid #ef6b58; outline-offset:2px; }
