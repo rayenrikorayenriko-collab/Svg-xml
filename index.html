@@ -7,10 +7,6 @@
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-<header aria-label="AM Studio">
-  <span class="mark">AM</span>
-</header>
-
 <div class="wrap">
   <section class="panel-left">
     <div class="card">
@@ -27,8 +23,9 @@
     <div class="card">
       <h2><span class="num">2</span> Setelan Vektor</h2>
       <div class="body">
+        <div class="auto-row"><button type="button" id="autoSettings">Auto Setting</button><small id="autoInfo">Atur otomatis berdasarkan gambar yang diimpor</small></div>
         <label class="row"><span class="lbl">Jumlah warna</span>
-          <input type="range" id="colors" min="2" max="16" value="8" />
+          <input type="range" id="colors" min="1" max="34" value="8" />
           <span class="val" id="colorsVal">8</span>
         </label>
         <label class="row"><span class="lbl">Detail (0,3 = paling detail)</span>
@@ -42,8 +39,8 @@
             <span class="knob"></span>
           </span>
         </label>
-        <label class="row feat"><span class="lbl">Batas part / layer (2&ndash;30)</span>
-          <input type="range" id="parts" min="2" max="30" value="12" />
+        <label class="row feat"><span class="lbl">Batas part / layer (2&ndash;150)</span>
+          <input type="range" id="parts" min="2" max="150" value="12" />
           <span class="val" id="partsVal">24</span>
         </label>
         <label class="row"><span class="lbl">Ambang sudut (lebih tinggi = lebih banyak sudut tajam)</span>

@@ -53,6 +53,51 @@
     errEl.textContent = msg;
   }
 
+  // Dropdown custom milik studio (mengganti menu pilihan bawaan browser).
+  document.querySelectorAll('select').forEach(function (select) {
+    var wrap = document.createElement('div');
+    wrap.className = 'custom-select';
+    var trigger = document.createElement('button');
+    trigger.type = 'button'; trigger.className = 'custom-select-trigger';
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    var menu = document.createElement('div'); menu.className = 'custom-select-menu';
+    menu.setAttribute('role', 'listbox');
+    function sync() {
+      var option = select.options[select.selectedIndex];
+      trigger.textContent = option ? option.textContent : 'Pilih';
+      trigger.disabled = select.disabled;
+      Array.prototype.forEach.call(menu.children, function (item, index) {
+        item.classList.toggle('selected', select.options[index].value === select.value);
+        item.setAttribute('aria-selected', select.options[index].value === select.value ? 'true' : 'false');
+      });
+    }
+    Array.prototype.forEach.call(select.options, function (option, index) {
+      var item = document.createElement('button');
+      item.type = 'button'; item.className = 'custom-select-option';
+      item.setAttribute('role', 'option'); item.textContent = option.textContent;
+      item.addEventListener('click', function () {
+        select.selectedIndex = index;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        sync(); wrap.classList.remove('open'); trigger.focus();
+      });
+      menu.appendChild(item);
+    });
+    trigger.addEventListener('click', function () {
+      document.querySelectorAll('.custom-select.open').forEach(function (other) { if (other !== wrap) other.classList.remove('open'); });
+      wrap.classList.toggle('open');
+    });
+    select.addEventListener('change', sync);
+    select.classList.add('native-select-hidden');
+    select.parentNode.insertBefore(wrap, select);
+    wrap.appendChild(trigger); wrap.appendChild(menu); wrap.appendChild(select);
+    sync();
+  });
+  document.addEventListener('click', function (event) {
+    if (!event.target.closest || !event.target.closest('.custom-select')) {
+      document.querySelectorAll('.custom-select.open').forEach(function (wrap) { wrap.classList.remove('open'); });
+    }
+  });
+
   // --- tab ---
   var tabButtons = document.querySelectorAll('.tabs button');
   tabButtons.forEach(function (b) {
@@ -80,6 +125,13 @@
   bindRange('colors', 'colorsVal', 0);
   bindRange('detail', 'detailVal', 1);
   bindRange('parts', 'partsVal', 0);
+  var partsControl = document.getElementById('parts');
+  var partsWarning = document.createElement('div');
+  partsWarning.id = 'partsWarning';
+  partsWarning.textContent = 'Peringatan: 150 part/layer adalah batas maksimum. Proses bisa lebih berat dan XML menjadi besar.';
+  partsControl.parentNode.parentNode.insertBefore(partsWarning, partsControl.parentNode.nextSibling);
+  function updatePartsWarning() { partsWarning.style.display = Number(partsControl.value) >= 150 ? 'block' : 'none'; }
+  partsControl.addEventListener('input', updatePartsWarning); updatePartsWarning();
   bindRange('corner', 'cornerVal', 0, '\u00B0');
 
   // Slider ketajaman hanya relevan bila kurva melengkung aktif.
@@ -130,6 +182,44 @@
   });
   fileInput.addEventListener('change', function () {
     if (fileInput.files && fileInput.files[0]) loadFile(fileInput.files[0]);
+  });
+
+  // Auto Setting: estimasi kompleksitas warna dan detail dari gambar sumber.
+  var autoBtn = document.getElementById('autoSettings');
+  var autoInfo = document.getElementById('autoInfo');
+  autoBtn.addEventListener('click', function () {
+    if (!imgEl) { autoInfo.textContent = 'Impor gambar terlebih dahulu.'; return; }
+    var sample = document.createElement('canvas');
+    sample.width = 80; sample.height = 80;
+    var ctx = sample.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(imgEl, 0, 0, 80, 80);
+    var px = ctx.getImageData(0, 0, 80, 80).data;
+    var buckets = new Set(); var edges = 0; var opaque = 0;
+    for (var y = 0; y < 80; y++) {
+      for (var x = 0; x < 80; x++) {
+        var i = (y * 80 + x) * 4;
+        if (px[i + 3] < 12) continue;
+        opaque++;
+        buckets.add((px[i] >> 4) + ',' + (px[i + 1] >> 4) + ',' + (px[i + 2] >> 4));
+        if (x && y) {
+          var left = i - 4, up = i - 320;
+          var dl = Math.abs(px[i]-px[left]) + Math.abs(px[i+1]-px[left+1]) + Math.abs(px[i+2]-px[left+2]);
+          var du = Math.abs(px[i]-px[up]) + Math.abs(px[i+1]-px[up+1]) + Math.abs(px[i+2]-px[up+2]);
+          if (dl + du > 100) edges++;
+        }
+      }
+    }
+    var complexity = opaque ? edges / opaque : 0;
+    var colors = Math.max(1, Math.min(34, Math.round(Math.sqrt(buckets.size) * 1.15)));
+    var parts = Math.max(12, Math.min(150, Math.round(12 + complexity * 240)));
+    document.getElementById('colors').value = colors;
+    document.getElementById('detail').value = complexity > .22 ? '1.4' : (complexity > .1 ? '1.0' : '0.7');
+    document.getElementById('parts').value = parts;
+    document.getElementById('minArea').value = complexity > .2 ? 2 : 4;
+    document.getElementById('work').value = complexity > .2 ? '1024' : '768';
+    ['colors','detail','parts'].forEach(function (id) { document.getElementById(id).dispatchEvent(new Event('input')); });
+    updatePartsWarning();
+    autoInfo.textContent = 'Rekomendasi diterapkan: ' + colors + ' warna, ' + parts + ' layer. Lu masih bisa mengubahnya.';
   });
 
   function loadFile(file) {

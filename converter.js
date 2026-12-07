@@ -356,7 +356,7 @@
     const W = img.width | 0, H = img.height | 0;
     const data = img.data;
     const alphaThreshold = opts.alphaThreshold == null ? 128 : opts.alphaThreshold;
-    const colorCount = clamp(opts.colorCount || 8, 2, 24);
+    const colorCount = clamp(opts.colorCount == null ? 8 : opts.colorCount, 1, 34);
     const minArea = opts.minArea == null ? 4 : opts.minArea;
     const eps = opts.simplify == null ? 1.0 : opts.simplify;
     const removeBackground = !!opts.removeBackground;
@@ -485,7 +485,7 @@
     layers.sort(function (a, b) { return b.area - a.area; });
 
     const totalParts = layers.length;
-    const maxParts = clamp(opts.maxParts || 12, 2, 30);
+    const maxParts = clamp(opts.maxParts || 12, 2, 150);
     const kept = layers.slice(0, maxParts);
 
     let totalContours = 0, totalPoints = 0;
