@@ -28,6 +28,10 @@
   var svgURL = null;
   var lastSVG = '';
   var lastXML = '';
+  var lastModel = null;
+  var lastOpts = null;
+  var partNamesEl = document.getElementById('partNames');
+  var partEditorEl = document.getElementById('partEditor');
 
   // Preset rasio -> resolusi umum
   var RATIOS = {
@@ -142,7 +146,8 @@
       btnConvert.disabled = false;
       statsEl.textContent = 'Gambar dimuat: ' + img.naturalWidth + ' x ' + img.naturalHeight +
         ' px. Tekan "Konversi".';
-      lastSVG = ''; lastXML = '';
+      lastSVG = ''; lastXML = ''; lastModel = null; lastOpts = null;
+      partEditorEl.hidden = true; partNamesEl.innerHTML = '';
       btnSvg.disabled = true; btnXml.disabled = true;
     };
     img.onerror = function () { showError('Gagal membaca gambar.'); };
@@ -188,7 +193,7 @@
           colorCount: parseInt(document.getElementById('colors').value, 10),
           simplify: parseFloat(document.getElementById('detail').value),
           minArea: parseFloat(document.getElementById('minArea').value) || 0,
-          maxParts: parseInt(document.getElementById('parts').value, 10) || 24,
+          maxParts: parseInt(document.getElementById('parts').value, 10) || 12,
           removeBackground: document.getElementById('removeBg').checked,
           outWidth: outWidth,
           outHeight: outHeight,
@@ -202,6 +207,9 @@
         var res = window.PNG2AM.convert(imageData, opts);
         lastSVG = res.svg;
         lastXML = res.xml;
+        lastModel = res.model;
+        lastOpts = opts;
+        renderPartNames(res.model.layers);
 
         if (!res.model.layers.length) {
           showError('Tidak ada piksel yang bisa divektorkan. Coba matikan "Hapus latar otomatis".');
@@ -243,6 +251,36 @@
       }
     }, 30);
   });
+
+  function renderPartNames(layers) {
+    partNamesEl.innerHTML = '';
+    if (!layers || !layers.length) { partEditorEl.hidden = true; return; }
+    partEditorEl.hidden = false;
+    layers.forEach(function (layer, index) {
+      var row = document.createElement('label');
+      row.className = 'part-name-row';
+      var swatch = document.createElement('span');
+      swatch.className = 'swatch';
+      swatch.style.background = '#' + layer.hex;
+      var input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 48;
+      input.value = 'Part ' + String(index + 1).padStart(2, '0');
+      input.setAttribute('aria-label', 'Nama part ' + (index + 1));
+      input.addEventListener('input', function () {
+        if (!lastOpts) return;
+        lastOpts.partNames = Array.prototype.slice.call(partNamesEl.querySelectorAll('input')).map(function (el) { return el.value.trim(); });
+        lastXML = window.PNG2AM.buildAMXML(lastModel, lastOpts);
+        xmlPre.textContent = lastXML;
+        statsEl.textContent = 'Nama layer diperbarui • ' + layers.length + ' part siap diekspor.';
+      });
+      var dot = document.createElement('span');
+      dot.textContent = String(index + 1);
+      dot.style.fontSize = '11px'; dot.style.fontWeight = '800';
+      row.appendChild(swatch); row.appendChild(input); row.appendChild(dot);
+      partNamesEl.appendChild(row);
+    });
+  }
 
   function download(text, mime, filename) {
     var blob = new Blob([text], { type: mime });

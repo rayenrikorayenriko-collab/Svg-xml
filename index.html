@@ -11,7 +11,7 @@
   <span class="mark">AM</span>
   <div class="head-txt">
     <h1>PNG &rarr; SVG (vektor) &rarr; XML Alight Motion</h1>
-    <p>Auto pisah jadi banyak part (berbasis warna &amp; jarak) + lengkung halus, siap dianimasikan di Alight Motion.</p>
+    <p>PNG → SVG → XML • Studio vektor untuk Alight Motion</p>
   </div>
 </header>
 
@@ -22,7 +22,7 @@
       <div class="body">
         <div class="drop" id="drop">
           Klik atau taruh file PNG di sini
-          <small>PNG / JPG / WEBP &mdash; diproses lokal di browser</small>
+          <small>PNG / JPG / WEBP</small>
         </div>
         <input type="file" id="file" accept="image/*" hidden />
       </div>
@@ -46,11 +46,11 @@
             <span class="knob"></span>
           </span>
         </label>
-        <label class="row feat"><span class="lbl">Jumlah part / layer (1&ndash;80)</span>
-          <input type="range" id="parts" min="1" max="80" value="24" />
+        <label class="row feat"><span class="lbl">Batas part / layer (2&ndash;30)</span>
+          <input type="range" id="parts" min="2" max="30" value="12" />
           <span class="val" id="partsVal">24</span>
         </label>
-        <label class="row"><span class="lbl">Ketajaman sudut (kecil = makin melengkung)</span>
+        <label class="row"><span class="lbl">Ambang sudut (lebih tinggi = lebih banyak sudut tajam)</span>
           <input type="range" id="corner" min="15" max="90" step="5" value="55" />
           <span class="val" id="cornerVal">55&deg;</span>
         </label>
@@ -135,6 +135,7 @@
           <button id="dlXml" disabled>Unduh XML</button>
         </div>
         <div class="stats" id="stats">Belum ada gambar.</div>
+        <div class="part-editor" id="partEditor" hidden><h3>Nama &amp; susunan part</h3><p>Setiap area warna/objek terpisah menjadi layer. Area yang menyatu perlu dipisahkan warnanya pada gambar sumber.</p><div id="partNames"></div></div>
         <div class="error" id="error" style="display:none"></div>
       </div>
     </div>

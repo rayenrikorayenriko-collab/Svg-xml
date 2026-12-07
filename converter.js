@@ -303,7 +303,10 @@
     // Tandai simpul yang merupakan sudut tajam (sudut belokan lebih besar dari
     // ambang). Simpul tajam dijaga lurus, simpul lain dihaluskan.
     const corner = new Array(n);
-    const cosThr = Math.cos((cornerAngleDeg == null ? 55 : cornerAngleDeg) * Math.PI / 180);
+    // Sudut slider adalah sudut dalam minimum yang dipertahankan tajam.
+    // Kontur raster sering punya belokan 90° berulang; jangan anggap itu
+    // sudut tajam, karena itulah sumber efek tangga/bergerigi.
+    const cosThr = Math.cos((180 - (cornerAngleDeg == null ? 55 : cornerAngleDeg)) * Math.PI / 180);
     for (let i = 0; i < n; i++) {
       const prev = P[(i - 1 + n) % n], cur = P[i], next = P[(i + 1) % n];
       const v1x = cur[0] - prev[0], v1y = cur[1] - prev[1];
@@ -466,7 +469,7 @@
     layers.sort(function (a, b) { return b.area - a.area; });
 
     const totalParts = layers.length;
-    const maxParts = clamp(opts.maxParts || 24, 1, 80);
+    const maxParts = clamp(opts.maxParts || 12, 2, 30);
     const kept = layers.slice(0, maxParts);
 
     let totalContours = 0, totalPoints = 0;
@@ -562,7 +565,8 @@
     const layers = model.layers || [];
     for (let i = 0; i < layers.length; i++) {
       const L = layers[i];
-      const label = 'Part ' + String(L.index).padStart(2, '0') + ' - #' + L.hex;
+      const customName = opts.partNames && opts.partNames[i];
+      const label = (customName || ('Part ' + String(L.index).padStart(2, '0'))) + ' - #' + L.hex;
       lines.push('  <shape id="' + (id++) + '" label="' + xmlEscape(label) +
         '" startTime="0" endTime="' + duration + '" fillType="color" mediaFillMode="fill">');
       lines.push('    <transform>');
