@@ -63,14 +63,26 @@
   });
 
   // --- slider labels ---
-  function bindRange(id, labelId, digits) {
+  function bindRange(id, labelId, digits, suffix) {
     var el = document.getElementById(id), out = document.getElementById(labelId);
-    el.addEventListener('input', function () {
-      out.textContent = digits ? Number(el.value).toFixed(digits) : el.value;
-    });
+    if (!el || !out) return;
+    var render = function () {
+      var v = digits ? Number(el.value).toFixed(digits) : el.value;
+      out.textContent = v + (suffix || '');
+    };
+    el.addEventListener('input', render);
+    render();
   }
   bindRange('colors', 'colorsVal', 0);
   bindRange('detail', 'detailVal', 1);
+  bindRange('parts', 'partsVal', 0);
+  bindRange('corner', 'cornerVal', 0, '\u00B0');
+
+  // Slider ketajaman hanya relevan bila kurva melengkung aktif.
+  var curvesEl = document.getElementById('curves');
+  var cornerEl = document.getElementById('corner');
+  function syncCurves() { if (cornerEl) cornerEl.disabled = !(curvesEl && curvesEl.checked); }
+  if (curvesEl) { curvesEl.addEventListener('change', syncCurves); syncCurves(); }
 
   // --- rasio kanvas ---
   function updateRatioPreview() {
@@ -175,26 +187,31 @@
           colorCount: parseInt(document.getElementById('colors').value, 10),
           simplify: parseFloat(document.getElementById('detail').value),
           minArea: parseFloat(document.getElementById('minArea').value) || 0,
+          maxParts: parseInt(document.getElementById('parts').value, 10) || 24,
           removeBackground: document.getElementById('removeBg').checked,
           outWidth: outWidth,
           outHeight: outHeight,
           title: document.getElementById('title').value || 'PNG ke AM',
           duration: parseInt(document.getElementById('dur').value, 10) || 3000,
           fps: parseInt(document.getElementById('fps').value, 10) || 30,
-          bgcolor: document.getElementById('bg').value
+          bgcolor: document.getElementById('bg').value,
+          curves: document.getElementById('curves').checked,
+          cornerAngle: parseInt(document.getElementById('corner').value, 10) || 55
         };
         var res = window.PNG2AM.convert(imageData, opts);
         lastSVG = res.svg;
         lastXML = res.xml;
 
-        if (!res.model.colors.length) {
+        if (!res.model.layers.length) {
           showError('Tidak ada piksel yang bisa divektorkan. Coba matikan "Hapus latar otomatis".');
         } else {
+          var st = res.stats;
+          var partInfo = st.parts + (st.totalParts > st.parts ? ' (dari ' + st.totalParts + ')' : '');
           statsEl.textContent =
-            'Warna: ' + res.stats.colors +
-            '  |  Layer (shape): ' + res.model.colors.length +
-            '  |  Kontur: ' + res.stats.contours +
-            '  |  Titik: ' + res.stats.points +
+            'Part / layer: ' + partInfo +
+            '  |  Warna: ' + st.colors +
+            '  |  Kontur: ' + st.contours +
+            '  |  Titik: ' + st.points +
             '  |  Kanvas: ' + opts.outWidth + ' x ' + opts.outHeight;
           btnSvg.disabled = false; btnXml.disabled = false;
 

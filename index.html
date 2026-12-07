@@ -11,7 +11,7 @@
   <span class="mark">AM</span>
   <div>
     <h1>PNG &rarr; SVG (vektor) &rarr; XML Alight Motion</h1>
-    <p>Ubah gambar PNG menjadi SVG vektor, lalu ekspor ke XML project Alight Motion (satu layer per warna, titik bisa diedit).</p>
+    <p>Ubah gambar PNG menjadi SVG vektor, lalu ekspor ke XML project Alight Motion. Gambar otomatis dipisah menjadi banyak part/layer (berbasis warna &amp; jarak) dengan lengkung b&eacute;zier yang mengikuti area asli, jadi mudah dianimasikan.</p>
   </div>
 </header>
 
@@ -38,6 +38,17 @@
         <label class="row"><span class="lbl">Detail (0,3 = paling detail)</span>
           <input type="range" id="detail" min="0.3" max="4" step="0.1" value="1" />
           <span class="val" id="detailVal">1.0</span>
+        </label>
+        <label class="row"><span class="lbl">Maks part / layer (1-80)</span>
+          <input type="range" id="parts" min="1" max="80" value="24" />
+          <span class="val" id="partsVal">24</span>
+        </label>
+        <label class="row"><span class="lbl">Kurva melengkung (b&eacute;zier)</span>
+          <input type="checkbox" id="curves" checked />
+        </label>
+        <label class="row"><span class="lbl">Ketajaman sudut (makin kecil = makin banyak lengkung)</span>
+          <input type="range" id="corner" min="15" max="90" step="5" value="55" />
+          <span class="val" id="cornerVal">55&deg;</span>
         </label>
         <label class="row"><span class="lbl">Abaikan area kecil (px&sup2;)</span>
           <input type="number" id="minArea" min="0" max="200" step="1" value="4" />

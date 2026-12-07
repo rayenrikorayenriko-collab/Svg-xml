@@ -286,6 +286,50 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Path kontur -> string "d". Bila useCurves, tiap segmen jadi kurva kubik (C)
+  // memakai skema Catmull-Rom, dengan sudut tajam dipertahankan tetap tajam.
+  // mapX/mapY memetakan koordinat model ke ruang keluaran (skala + offset).
+  // ---------------------------------------------------------------------------
+  function contourToPath(pts, mapX, mapY, useCurves, cornerAngleDeg) {
+    const n = pts.length;
+    if (n < 2) return '';
+    const P = new Array(n);
+    for (let i = 0; i < n; i++) P[i] = [mapX(pts[i][0]), mapY(pts[i][1])];
+    let d = 'M ' + fmt(P[0][0]) + ' ' + fmt(P[0][1]);
+    if (!useCurves || n < 3) {
+      for (let i = 1; i < n; i++) d += ' L ' + fmt(P[i][0]) + ' ' + fmt(P[i][1]);
+      return d + ' Z';
+    }
+    // Tandai simpul yang merupakan sudut tajam (sudut belokan lebih besar dari
+    // ambang). Simpul tajam dijaga lurus, simpul lain dihaluskan.
+    const corner = new Array(n);
+    const cosThr = Math.cos((cornerAngleDeg == null ? 55 : cornerAngleDeg) * Math.PI / 180);
+    for (let i = 0; i < n; i++) {
+      const prev = P[(i - 1 + n) % n], cur = P[i], next = P[(i + 1) % n];
+      const v1x = cur[0] - prev[0], v1y = cur[1] - prev[1];
+      const v2x = next[0] - cur[0], v2y = next[1] - cur[1];
+      const l1 = Math.sqrt(v1x * v1x + v1y * v1y), l2 = Math.sqrt(v2x * v2x + v2y * v2y);
+      if (l1 < 1e-9 || l2 < 1e-9) { corner[i] = true; continue; }
+      corner[i] = ((v1x * v2x + v1y * v2y) / (l1 * l2)) < cosThr;
+    }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const A = P[i], B = P[j];
+      const ex = B[0] - A[0], ey = B[1] - A[1];
+      let tAx, tAy, tBx, tBy;
+      if (corner[i]) { tAx = ex; tAy = ey; }
+      else { const pm = P[(i - 1 + n) % n]; tAx = B[0] - pm[0]; tAy = B[1] - pm[1]; }
+      if (corner[j]) { tBx = ex; tBy = ey; }
+      else { const pn = P[(j + 1) % n]; tBx = pn[0] - A[0]; tBy = pn[1] - A[1]; }
+      const c1x = A[0] + tAx / 6, c1y = A[1] + tAy / 6;
+      const c2x = B[0] - tBx / 6, c2y = B[1] - tBy / 6;
+      d += ' C ' + fmt(c1x) + ' ' + fmt(c1y) + ' ' +
+        fmt(c2x) + ' ' + fmt(c2y) + ' ' + fmt(B[0]) + ' ' + fmt(B[1]);
+    }
+    return d + ' Z';
+  }
+
+  // ---------------------------------------------------------------------------
   // Vectorize: raster -> model vektor
   // ---------------------------------------------------------------------------
   function vectorize(img, opts) {
@@ -340,7 +384,8 @@
     }
 
     if (samples.length === 0) {
-      return { width: W, height: H, colors: [], stats: { contours: 0, points: 0, colors: 0, opaque: 0 } };
+      return { width: W, height: H, layers: [],
+        stats: { parts: 0, totalParts: 0, contours: 0, points: 0, colors: 0, opaque: 0 } };
     }
 
     const centroids = kmeans(samples, colorCount, 12);
@@ -360,9 +405,11 @@
       labels[i] = bi;
     }
 
-    // Telusuri kontur tiap warna, lalu tandai lubang via kedalaman nesting.
-    const colors = [];
-    let totalContours = 0, totalPoints = 0;
+    // Telusuri kontur tiap warna, hitung kedalaman nesting, lalu pecah menjadi
+    // banyak "part" (layer). Setiap kontur solid (kedalaman genap) menjadi satu
+    // part tersendiri, sehingga area yang terpisah (warna berbeda maupun jarak
+    // antar gambar) otomatis jadi layer terpisah yang bisa dianimasikan.
+    const layers = [];
 
     for (let c = 0; c < k; c++) {
       const raw = traceLayer(labels, W, H, c);
@@ -372,49 +419,79 @@
         if (pts.length < 3) continue;
         const area = polygonArea(pts);
         if (area < minArea) continue;
-        contours.push({ points: pts, area: area, bbox: bboxOf(pts), exclude: false });
+        contours.push({ points: pts, area: area, bbox: bboxOf(pts), depth: 0, parent: -1 });
       }
       if (!contours.length) continue;
 
-      // Kedalaman nesting (jumlah kontur lain yang membungkus) -> exclude ganjil
+      // Kedalaman nesting (jumlah kontur lain yang membungkus) + induk terdekat.
       for (let i = 0; i < contours.length; i++) {
         const A = contours[i];
         const ip = interiorPoint(A.points);
-        let depth = 0;
+        let depth = 0, parent = -1, parentArea = Infinity;
         for (let j = 0; j < contours.length; j++) {
           if (i === j) continue;
           const B = contours[j];
           if (B.bbox[0] <= A.bbox[0] && B.bbox[1] <= A.bbox[1] &&
               B.bbox[2] >= A.bbox[2] && B.bbox[3] >= A.bbox[3]) {
-            if (pointInPolygon(ip[0], ip[1], B.points)) depth++;
+            if (pointInPolygon(ip[0], ip[1], B.points)) {
+              depth++;
+              if (B.area < parentArea) { parentArea = B.area; parent = j; }
+            }
           }
         }
-        A.exclude = (depth % 2) === 1;
+        A.depth = depth; A.parent = parent;
       }
 
-      let area = 0, points = 0;
-      for (let i = 0; i < contours.length; i++) { area += contours[i].area; points += contours[i].points.length; }
-      colors.push({
-        index: c + 1,
-        r: Math.round(centroids[c][0]),
-        g: Math.round(centroids[c][1]),
-        b: Math.round(centroids[c][2]),
-        hex: rgbToHex6(centroids[c][0], centroids[c][1], centroids[c][2]),
-        contours: contours,
-        area: area
-      });
-      totalContours += contours.length;
-      totalPoints += points;
+      const cr = Math.round(centroids[c][0]), cg = Math.round(centroids[c][1]), cb = Math.round(centroids[c][2]);
+      const hex = rgbToHex6(centroids[c][0], centroids[c][1], centroids[c][2]);
+
+      for (let i = 0; i < contours.length; i++) {
+        if ((contours[i].depth & 1) !== 0) continue; // kontur ganjil = lubang
+        const part = {
+          r: cr, g: cg, b: cb, hex: hex,
+          contours: [{ points: contours[i].points, exclude: false }],
+          area: contours[i].area, depth: contours[i].depth
+        };
+        // Lubang langsung (kedalaman ganjil) jadi kontur exclude di part ini.
+        for (let j = 0; j < contours.length; j++) {
+          if (contours[j].depth === contours[i].depth + 1 && contours[j].parent === i) {
+            part.contours.push({ points: contours[j].points, exclude: true });
+          }
+        }
+        layers.push(part);
+      }
     }
 
-    colors.sort(function (a, b) { return b.area - a.area; });
-    for (let i = 0; i < colors.length; i++) colors[i].index = i + 1;
+    // Latar belakang (area besar) dulu, detail kecil di atas.
+    layers.sort(function (a, b) { return b.area - a.area; });
+
+    const totalParts = layers.length;
+    const maxParts = clamp(opts.maxParts || 24, 1, 80);
+    const kept = layers.slice(0, maxParts);
+
+    let totalContours = 0, totalPoints = 0;
+    const colorSet = {};
+    for (let i = 0; i < kept.length; i++) {
+      kept[i].index = i + 1;
+      colorSet[kept[i].hex] = true;
+      for (let j = 0; j < kept[i].contours.length; j++) {
+        totalContours++;
+        totalPoints += kept[i].contours[j].points.length;
+      }
+    }
 
     return {
       width: W,
       height: H,
-      colors: colors,
-      stats: { contours: totalContours, points: totalPoints, colors: colors.length, opaque: opaqueCount }
+      layers: kept,
+      stats: {
+        parts: kept.length,
+        totalParts: totalParts,
+        contours: totalContours,
+        points: totalPoints,
+        colors: Object.keys(colorSet).length,
+        opaque: opaqueCount
+      }
     };
   }
 
@@ -426,19 +503,20 @@
     const outW = Math.max(1, Math.round(opts.outWidth || model.width));
     const outH = Math.max(1, Math.round(opts.outHeight || model.height));
     const sx = outW / model.width, sy = outH / model.height;
+    const useCurves = opts.curves !== false;
+    const cornerAngle = opts.cornerAngle == null ? 55 : opts.cornerAngle;
+    const mapX = function (x) { return x * sx; };
+    const mapY = function (y) { return y * sy; };
 
     const parts = [];
-    for (let i = 0; i < model.colors.length; i++) {
-      const col = model.colors[i];
-      const subs = [];
-      for (let j = 0; j < col.contours.length; j++) {
-        const pts = col.contours[j].points;
-        let d = 'M' + fmt(pts[0][0] * sx) + ' ' + fmt(pts[0][1] * sy);
-        for (let p = 1; p < pts.length; p++) d += 'L' + fmt(pts[p][0] * sx) + ' ' + fmt(pts[p][1] * sy);
-        d += 'Z';
-        subs.push(d);
+    const layers = model.layers || [];
+    for (let i = 0; i < layers.length; i++) {
+      const L = layers[i];
+      let d = '';
+      for (let j = 0; j < L.contours.length; j++) {
+        d += contourToPath(L.contours[j].points, mapX, mapY, useCurves, cornerAngle);
       }
-      parts.push('<path fill="#' + col.hex + '" fill-rule="evenodd" d="' + subs.join('') + '"/>');
+      parts.push('<path fill="#' + L.hex + '" fill-rule="evenodd" d="' + d + '"/>');
     }
 
     return '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -475,25 +553,26 @@
       ' am="com.alightcreative.motion/5.0.273.1028425" amplatform="android"' +
       ' retime="freeze" retimeAdaptFPS="false">');
 
+    const useCurves = opts.curves !== false;
+    const cornerAngle = opts.cornerAngle == null ? 55 : opts.cornerAngle;
+    const mapX = function (x) { return x * sx - cx; };
+    const mapY = function (y) { return y * sy - cy; };
+
     let id = 1;
-    for (let i = 0; i < model.colors.length; i++) {
-      const col = model.colors[i];
-      const label = 'Warna ' + String(col.index).padStart(2, '0') + ' - #' + col.hex;
+    const layers = model.layers || [];
+    for (let i = 0; i < layers.length; i++) {
+      const L = layers[i];
+      const label = 'Part ' + String(L.index).padStart(2, '0') + ' - #' + L.hex;
       lines.push('  <shape id="' + (id++) + '" label="' + xmlEscape(label) +
         '" startTime="0" endTime="' + duration + '" fillType="color" mediaFillMode="fill">');
       lines.push('    <transform>');
       lines.push('      <location value="' + fmt(cx) + ',' + fmt(cy) + ',0.000000" />');
       lines.push('    </transform>');
-      lines.push('    <fillColor value="#FF' + col.hex + '" />');
+      lines.push('    <fillColor value="#FF' + L.hex + '" />');
       lines.push('    <path>');
-      for (let j = 0; j < col.contours.length; j++) {
-        const ct = col.contours[j];
-        const pts = ct.points;
-        let d = 'M ' + fmt(pts[0][0] * sx - cx) + ' ' + fmt(pts[0][1] * sy - cy);
-        for (let p = 1; p < pts.length; p++) {
-          d += ' L ' + fmt(pts[p][0] * sx - cx) + ' ' + fmt(pts[p][1] * sy - cy);
-        }
-        d += ' Z';
+      for (let j = 0; j < L.contours.length; j++) {
+        const ct = L.contours[j];
+        const d = contourToPath(ct.points, mapX, mapY, useCurves, cornerAngle);
         lines.push('      <contour' + (ct.exclude ? ' exclude="true"' : '') + ' d="' + d + '" />');
       }
       lines.push('    </path>');
