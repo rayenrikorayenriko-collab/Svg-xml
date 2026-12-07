@@ -293,28 +293,44 @@
   function contourToPath(pts, mapX, mapY, useCurves, cornerAngleDeg) {
     const n = pts.length;
     if (n < 2) return '';
-    const P = new Array(n);
+    let P = new Array(n);
     for (let i = 0; i < n; i++) P[i] = [mapX(pts[i][0]), mapY(pts[i][1])];
     let d = 'M ' + fmt(P[0][0]) + ' ' + fmt(P[0][1]);
     if (!useCurves || n < 3) {
       for (let i = 1; i < n; i++) d += ' L ' + fmt(P[i][0]) + ' ' + fmt(P[i][1]);
       return d + ' Z';
     }
-    // Tandai simpul yang merupakan sudut tajam (sudut belokan lebih besar dari
-    // ambang). Simpul tajam dijaga lurus, simpul lain dihaluskan.
+
+    // Deteksi sudut asli terlebih dahulu. Ambang 55° mempertahankan ujung
+    // runcing, tetapi belokan 90° kecil dari kontur piksel tidak dianggap sudut.
     const corner = new Array(n);
-    // Sudut slider adalah sudut dalam minimum yang dipertahankan tajam.
-    // Kontur raster sering punya belokan 90° berulang; jangan anggap itu
-    // sudut tajam, karena itulah sumber efek tangga/bergerigi.
-    const cosThr = Math.cos((180 - (cornerAngleDeg == null ? 55 : cornerAngleDeg)) * Math.PI / 180);
+    const angle = cornerAngleDeg == null ? 55 : cornerAngleDeg;
+    const cosThr = Math.cos((180 - angle) * Math.PI / 180);
     for (let i = 0; i < n; i++) {
       const prev = P[(i - 1 + n) % n], cur = P[i], next = P[(i + 1) % n];
-      const v1x = cur[0] - prev[0], v1y = cur[1] - prev[1];
-      const v2x = next[0] - cur[0], v2y = next[1] - cur[1];
-      const l1 = Math.sqrt(v1x * v1x + v1y * v1y), l2 = Math.sqrt(v2x * v2x + v2y * v2y);
-      if (l1 < 1e-9 || l2 < 1e-9) { corner[i] = true; continue; }
-      corner[i] = ((v1x * v2x + v1y * v2y) / (l1 * l2)) < cosThr;
+      const ax = cur[0] - prev[0], ay = cur[1] - prev[1];
+      const bx = next[0] - cur[0], by = next[1] - cur[1];
+      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      corner[i] = la < 1e-9 || lb < 1e-9 || ((ax * bx + ay * by) / (la * lb)) < cosThr;
     }
+
+    // Anti-gerigi: kontur hasil tracing piksel punya pola naik-turun 1 px.
+    // Dua lintasan low-pass tertimbang menghilangkan osilasi kecil sebelum
+    // fitting Bézier. Sudut asli yang melewati ambang tidak digeser.
+    // Titik kontrol ini hanya untuk path keluaran; data model tetap utuh.
+    for (let pass = 0; pass < 2; pass++) {
+      const Q = new Array(n);
+      for (let i = 0; i < n; i++) {
+        if (corner[i]) { Q[i] = P[i].slice(); continue; }
+        const a = P[(i - 1 + n) % n], b = P[i], c = P[(i + 1) % n];
+        Q[i] = [a[0] * 0.2 + b[0] * 0.6 + c[0] * 0.2,
+                a[1] * 0.2 + b[1] * 0.6 + c[1] * 0.2];
+      }
+      P = Q;
+    }
+
+    // Catmull-Rom -> cubic Bézier. Tangent dibatasi di sudut tajam supaya
+    // ujung seperti tanduk, kaki, dan sudut objek tidak ikut membulat.
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       const A = P[i], B = P[j];
