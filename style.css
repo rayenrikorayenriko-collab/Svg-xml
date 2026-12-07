@@ -20,6 +20,15 @@ body {
   overflow: hidden;
 }
 
+/* ---------- Animasi (solid, tanpa gradasi) ---------- */
+@keyframes riseIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes slideDown { from { opacity: 0; transform: translateY(-100%); } to { opacity: 1; transform: none; } }
+@keyframes popIn { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes dropGlow { 0%, 100% { border-color: var(--ink); } 50% { border-color: var(--accent); } }
+@keyframes pulseShadow { 0%, 100% { box-shadow: 3px 3px 0 var(--ink); } 50% { box-shadow: 4px 4px 0 var(--accent); } }
+@keyframes flash { 0% { background: var(--accent); color: var(--accent-ink); } 100% { background: var(--bg); color: var(--ink); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
 /* ---------- Header ---------- */
 header {
   background: var(--ink);
@@ -30,7 +39,9 @@ header {
   align-items: center;
   gap: 14px;
   flex: 0 0 auto;
+  animation: slideDown .5s cubic-bezier(.2,.8,.2,1) both;
 }
+.head-txt { min-width: 0; }
 .mark {
   width: 40px; height: 40px;
   background: var(--accent);
@@ -73,7 +84,14 @@ header p { margin: 2px 0 0; font-size: 12px; opacity: .85; }
   background: var(--bg);
   margin-bottom: 14px;
   box-shadow: 5px 5px 0 var(--ink);
+  transition: transform .15s ease, box-shadow .15s ease;
+  animation: riseIn .5s cubic-bezier(.2,.8,.2,1) both;
 }
+.card:nth-of-type(1) { animation-delay: .04s; }
+.card:nth-of-type(2) { animation-delay: .1s; }
+.card:nth-of-type(3) { animation-delay: .16s; }
+.card:nth-of-type(4) { animation-delay: .22s; }
+.card:hover { transform: translateY(-2px); box-shadow: 7px 9px 0 var(--ink); }
 .card h2 {
   margin: 0;
   font-size: 12px;
@@ -106,9 +124,11 @@ header p { margin: 2px 0 0; font-size: 12px; opacity: .85; }
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
-  transition: transform .08s ease;
+  transition: transform .08s ease, background .12s ease;
+  animation: dropGlow 2.6s ease-in-out infinite;
 }
-.drop.over { background: var(--accent); color: var(--accent-ink); border-style: solid; border-color: var(--accent); }
+.drop:hover { transform: translateY(-2px); border-style: solid; }
+.drop.over { background: var(--accent); color: var(--accent-ink); border-style: solid; border-color: var(--accent); animation: none; }
 .drop small { display: block; margin-top: 7px; font-size: 11px; font-weight: 400; opacity: .8; }
 
 /* ---------- Rows / inputs ---------- */
@@ -151,6 +171,57 @@ input[type=checkbox] { accent-color: var(--accent); width: 17px; height: 17px; }
   font-size: 12px;
 }
 
+/* ---------- Baris fitur unggulan ---------- */
+label.row.feat {
+  border-left: 5px solid var(--accent);
+  background: var(--bg);
+  padding: 8px 0 8px 10px;
+  margin: 12px 0;
+}
+label.row.feat .lbl em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  color: var(--accent-ink);
+  background: var(--accent);
+  padding: 1px 5px;
+  margin-left: 4px;
+  vertical-align: 1px;
+}
+
+/* ---------- Sakelar on/off ---------- */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 48px;
+  height: 26px;
+  flex: 0 0 auto;
+  border: var(--line) solid var(--ink);
+  background: var(--bg);
+  cursor: pointer;
+}
+.switch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.switch .knob {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 20px;
+  height: 20px;
+  background: var(--ink);
+  transition: transform .18s cubic-bezier(.2,.8,.2,1), background .18s ease;
+  pointer-events: none;
+}
+.switch input:checked + .knob { transform: translateX(22px); background: var(--accent); }
+.switch:focus-within { box-shadow: 3px 3px 0 var(--accent); }
+
 /* ---------- Ratio preview ---------- */
 .ratio-box {
   margin-top: 12px;
@@ -189,9 +260,22 @@ button {
   transition: transform .06s ease, box-shadow .06s ease;
 }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); box-shadow: 3px 3px 0 var(--ink); }
+button.primary:not(:disabled) { animation: pulseShadow 2.4s ease-in-out infinite; }
 button:disabled { opacity: .35; cursor: not-allowed; box-shadow: none; transform: none; }
-button:not(:disabled):hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+button:not(:disabled):hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); animation: none; }
 button:not(:disabled):active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--ink); }
+button.busy { opacity: 1; }
+button.busy::after {
+  content: '';
+  display: inline-block;
+  width: 11px; height: 11px;
+  margin-left: 8px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: spin .7s linear infinite;
+}
 
 .stats {
   font-size: 12px;
@@ -201,6 +285,7 @@ button:not(:disabled):active { transform: translate(1px, 1px); box-shadow: 1px 1
   white-space: pre-line;
   background: var(--bg);
 }
+.stats.flash { animation: flash .7s ease; }
 .error {
   color: var(--bg);
   background: var(--ink);
@@ -242,6 +327,7 @@ button:not(:disabled):active { transform: translate(1px, 1px); box-shadow: 1px 1
   background: var(--bg);
 }
 .tab-body img, .tab-body svg { max-width: 100%; display: block; }
+.tab-body > div { animation: popIn .35s ease; }
 
 pre {
   margin: 0;
@@ -250,19 +336,6 @@ pre {
   white-space: pre;
 }
 
-/* ---------- Hint ---------- */
-.hint {
-  border-top: 3px solid var(--ink);
-  padding: 12px 18px;
-  font-size: 12px;
-  flex: 0 0 auto;
-  max-height: 30vh;
-  overflow: auto;
-  background: var(--bg);
-}
-.hint strong { display: inline-block; }
-.hint ol { margin: 6px 0 0; padding-left: 18px; }
-.hint li { margin: 3px 0; }
 code {
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 12px;
@@ -284,5 +357,4 @@ code {
   .panel-left { overflow: visible; }
   .panel-right { border-left: none; border-top: 3px solid var(--ink); overflow: visible; }
   .tab-body { height: 60vh; }
-  .hint { max-height: none; }
 }

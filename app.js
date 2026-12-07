@@ -176,7 +176,8 @@
     if (!imgEl) return;
     showError('');
     btnConvert.disabled = true;
-    btnConvert.textContent = 'Memproses...';
+    btnConvert.classList.add('busy');
+    btnConvert.textContent = 'Memproses';
     setTimeout(function () {
       try {
         var maxSize = parseInt(document.getElementById('work').value, 10);
@@ -215,6 +216,10 @@
             '  |  Kanvas: ' + opts.outWidth + ' x ' + opts.outHeight;
           btnSvg.disabled = false; btnXml.disabled = false;
 
+          statsEl.classList.remove('flash');
+          void statsEl.offsetWidth;
+          statsEl.classList.add('flash');
+
           if (svgURL) URL.revokeObjectURL(svgURL);
           var blob = new Blob([res.svg], { type: 'image/svg+xml' });
           svgURL = URL.createObjectURL(blob);
@@ -233,6 +238,7 @@
         showError('Terjadi kesalahan saat konversi: ' + (err && err.message ? err.message : err));
       } finally {
         btnConvert.disabled = false;
+        btnConvert.classList.remove('busy');
         btnConvert.textContent = 'Konversi';
       }
     }, 30);

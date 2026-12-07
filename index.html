@@ -9,9 +9,9 @@
 <body>
 <header>
   <span class="mark">AM</span>
-  <div>
+  <div class="head-txt">
     <h1>PNG &rarr; SVG (vektor) &rarr; XML Alight Motion</h1>
-    <p>Ubah gambar PNG menjadi SVG vektor, lalu ekspor ke XML project Alight Motion. Gambar otomatis dipisah menjadi banyak part/layer (berbasis warna &amp; jarak) dengan lengkung b&eacute;zier yang mengikuti area asli, jadi mudah dianimasikan.</p>
+    <p>Auto pisah jadi banyak part (berbasis warna &amp; jarak) + lengkung halus, siap dianimasikan di Alight Motion.</p>
   </div>
 </header>
 
@@ -39,17 +39,22 @@
           <input type="range" id="detail" min="0.3" max="4" step="0.1" value="1" />
           <span class="val" id="detailVal">1.0</span>
         </label>
-        <label class="row"><span class="lbl">Maks part / layer (1-80)</span>
+
+        <label class="row feat"><span class="lbl">Kurva bulat (b&eacute;zier) <em>on/off</em></span>
+          <span class="switch">
+            <input type="checkbox" id="curves" checked />
+            <span class="knob"></span>
+          </span>
+        </label>
+        <label class="row feat"><span class="lbl">Jumlah part / layer (1&ndash;80)</span>
           <input type="range" id="parts" min="1" max="80" value="24" />
           <span class="val" id="partsVal">24</span>
         </label>
-        <label class="row"><span class="lbl">Kurva melengkung (b&eacute;zier)</span>
-          <input type="checkbox" id="curves" checked />
-        </label>
-        <label class="row"><span class="lbl">Ketajaman sudut (makin kecil = makin banyak lengkung)</span>
+        <label class="row"><span class="lbl">Ketajaman sudut (kecil = makin melengkung)</span>
           <input type="range" id="corner" min="15" max="90" step="5" value="55" />
           <span class="val" id="cornerVal">55&deg;</span>
         </label>
+
         <label class="row"><span class="lbl">Abaikan area kecil (px&sup2;)</span>
           <input type="number" id="minArea" min="0" max="200" step="1" value="4" />
         </label>
@@ -145,14 +150,6 @@
       <div id="viewImg">Belum ada gambar.</div>
       <div id="viewSvg" style="display:none"></div>
       <div id="viewXml" style="display:none"><pre id="xmlPre"></pre></div>
-    </div>
-    <div class="hint">
-      <strong>Cara pakai di Alight Motion:</strong>
-      <ol>
-        <li>Unduh file <code>.xml</code> hasil konversi ke HP.</li>
-        <li>Di Alight Motion tekan tombol <code>+</code> (Add) &rarr; <code>Import</code> &rarr; pilih file XML tadi.</li>
-        <li>Project muncul sebagai template. Setiap warna menjadi satu layer bentuk vektor yang bisa digeser, diwarnai, dan dianimasikan (Edit Points).</li>
-      </ol>
     </div>
   </section>
 </div>
