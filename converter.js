@@ -66,11 +66,11 @@
 
     // k-means++ init
     const centroids = [];
-    const first = samples[Math.floor(Math.random() * n)];
+    const first = samples[Math.floor(n / 2)];
     centroids.push([first[0], first[1], first[2]]);
     const dist2 = new Float64Array(n);
     for (let c = 1; c < k; c++) {
-      let sum = 0;
+      let pick = 0, farthest = -1;
       for (let i = 0; i < n; i++) {
         let best = Infinity;
         for (let j = 0; j < centroids.length; j++) {
@@ -81,13 +81,7 @@
           if (d < best) best = d;
         }
         dist2[i] = best;
-        sum += best;
-      }
-      let target = Math.random() * sum;
-      let pick = 0;
-      for (let i = 0; i < n; i++) {
-        target -= dist2[i];
-        if (target <= 0) { pick = i; break; }
+        if (best > farthest) { farthest = best; pick = i; }
       }
       const p = samples[pick];
       centroids.push([p[0], p[1], p[2]]);
@@ -318,7 +312,7 @@
     // Dua lintasan low-pass tertimbang menghilangkan osilasi kecil sebelum
     // fitting Bézier. Sudut asli yang melewati ambang tidak digeser.
     // Titik kontrol ini hanya untuk path keluaran; data model tetap utuh.
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 1; pass++) {
       const Q = new Array(n);
       for (let i = 0; i < n; i++) {
         if (corner[i]) { Q[i] = P[i].slice(); continue; }
@@ -371,22 +365,45 @@
       if (data[i * 4 + 3] < 255) { hasAlpha = true; break; }
     }
 
-    if (hasAlpha) {
-      for (let i = 0; i < N; i++) {
-        if (data[i * 4 + 3] < alphaThreshold) transparent[i] = 1;
+    // Alpha hanya dihormati saat removeBackground aktif. Saat OFF, raster
+    // diperlakukan sebagai bidang penuh agar tidak ada bagian yang terpotong.
+    if (removeBackground && hasAlpha) {
+      for (let i = 0; i < N; i++) if (data[i * 4 + 3] < alphaThreshold) transparent[i] = 1;
+    }
+
+    // Hapus background dengan flood-fill 4-arah dari tepi yang terhubung.
+    // Warna serupa di tengah gambar tidak dihapus kecuali benar-benar
+    // tersambung ke tepi, sehingga mata/aksen anime tidak ikut berlubang.
+    if (removeBackground) {
+      const seeds = [];
+      for (let x = 0; x < W; x++) { seeds.push(x, (H - 1) * W + x); }
+      for (let y = 1; y < H - 1; y++) { seeds.push(y * W, y * W + W - 1); }
+      const borderColors = [];
+      for (let q = 0; q < seeds.length; q++) {
+        const i = seeds[q];
+        if (transparent[i] || data[i * 4 + 3] < alphaThreshold) continue;
+        borderColors.push([data[i * 4], data[i * 4 + 1], data[i * 4 + 2]]);
       }
-    } else if (removeBackground) {
-      // Ambil rata-rata 4 sudut sebagai warna latar
-      const corners = [0, W - 1, (H - 1) * W, (H - 1) * W + (W - 1)];
-      let cr = 0, cg = 0, cb = 0;
-      for (let c = 0; c < corners.length; c++) {
-        cr += data[corners[c] * 4]; cg += data[corners[c] * 4 + 1]; cb += data[corners[c] * 4 + 2];
-      }
-      cr /= corners.length; cg /= corners.length; cb /= corners.length;
-      const tol2 = bgTolerance * bgTolerance;
-      for (let i = 0; i < N; i++) {
-        const dr = data[i * 4] - cr, dg = data[i * 4 + 1] - cg, db = data[i * 4 + 2] - cb;
-        if (dr * dr + dg * dg + db * db <= tol2) transparent[i] = 1;
+      if (borderColors.length) {
+        const median = function (arr, c) { const a = arr.map(v => v[c]).sort((x,y) => x-y); return a[a.length >> 1]; };
+        const br = median(borderColors, 0), bg = median(borderColors, 1), bb = median(borderColors, 2);
+        const tol = Math.max(8, bgTolerance), tol2 = tol * tol * 3;
+        const queue = new Int32Array(N); let head = 0, tail = 0;
+        const queued = new Uint8Array(N);
+        function addSeed(i) {
+          if (i < 0 || i >= N || queued[i] || transparent[i] || data[i * 4 + 3] < alphaThreshold) return;
+          const dr = data[i * 4] - br, dg = data[i * 4 + 1] - bg, db = data[i * 4 + 2] - bb;
+          if (dr*dr + dg*dg + db*db <= tol2) { queued[i] = 1; queue[tail++] = i; }
+        }
+        for (let q = 0; q < seeds.length; q++) addSeed(seeds[q]);
+        while (head < tail) {
+          const i = queue[head++]; transparent[i] = 1;
+          const x = i % W;
+          if (x > 0) addSeed(i - 1);
+          if (x + 1 < W) addSeed(i + 1);
+          if (i >= W) addSeed(i - W);
+          if (i + W < N) addSeed(i + W);
+        }
       }
     }
 
@@ -464,28 +481,27 @@
       const cr = Math.round(centroids[c][0]), cg = Math.round(centroids[c][1]), cb = Math.round(centroids[c][2]);
       const hex = rgbToHex6(centroids[c][0], centroids[c][1], centroids[c][2]);
 
+      // Satu layer per warna, bukan satu layer per pulau/komponen. Semua
+      // komponen warna yang terpisah tetap ikut diekspor dalam satu shape.
+      const part = { r: cr, g: cg, b: cb, hex: hex, contours: [], area: 0, depth: 0 };
       for (let i = 0; i < contours.length; i++) {
-        if ((contours[i].depth & 1) !== 0) continue; // kontur ganjil = lubang
-        const part = {
-          r: cr, g: cg, b: cb, hex: hex,
-          contours: [{ points: contours[i].points, exclude: false }],
-          area: contours[i].area, depth: contours[i].depth
-        };
-        // Lubang langsung (kedalaman ganjil) jadi kontur exclude di part ini.
+        if ((contours[i].depth & 1) !== 0) continue;
+        part.contours.push({ points: contours[i].points, exclude: false });
+        part.area += contours[i].area;
         for (let j = 0; j < contours.length; j++) {
           if (contours[j].depth === contours[i].depth + 1 && contours[j].parent === i) {
             part.contours.push({ points: contours[j].points, exclude: true });
           }
         }
-        layers.push(part);
       }
+      if (part.contours.length) layers.push(part);
     }
 
     // Latar belakang (area besar) dulu, detail kecil di atas.
     layers.sort(function (a, b) { return b.area - a.area; });
 
     const totalParts = layers.length;
-    const maxParts = clamp(opts.maxParts || 12, 2, 150);
+    const maxParts = clamp(opts.maxParts == null ? 150 : opts.maxParts, 2, 150);
     const kept = layers.slice(0, maxParts);
 
     let totalContours = 0, totalPoints = 0;
@@ -615,6 +631,7 @@
 
   const api = {
     convert: convert,
+    kmeans: kmeans,
     vectorize: vectorize,
     buildSVG: buildSVG,
     buildAMXML: buildAMXML

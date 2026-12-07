@@ -421,3 +421,12 @@ select { appearance:none; -webkit-appearance:none; border:2px solid #252945; bor
 .native-select-hidden { position:absolute !important; width:1px !important; height:1px !important; padding:0 !important; margin:-1px !important; overflow:hidden !important; clip:rect(0,0,0,0) !important; white-space:nowrap !important; border:0 !important; }
 .custom-select-trigger { font-family:inherit; font-size:13px; font-weight:600; }
 .custom-select-option { font-family:inherit; font-size:13px; font-weight:600; }
+
+/* Perbaikan dropdown resolusi agar tidak tertutup card berikutnya */
+.card:has(.custom-select.open) { position:relative; z-index:300; }
+.custom-select { flex:0 0 112px; width:112px; min-width:112px; }
+.custom-select.open { z-index:500; }
+.custom-select-menu { z-index:9999; max-width:min(240px, calc(100vw - 48px)); }
+label.row { min-width:0; }
+label.row .lbl { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:880px) { .card:has(.custom-select.open) { z-index:300; } .custom-select { flex-basis:112px; } }

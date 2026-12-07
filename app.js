@@ -125,6 +125,7 @@
   bindRange('colors', 'colorsVal', 0);
   bindRange('detail', 'detailVal', 1);
   bindRange('parts', 'partsVal', 0);
+  bindRange('bgTolerance', 'bgToleranceVal', 0);
   var partsControl = document.getElementById('parts');
   var partsWarning = document.createElement('div');
   partsWarning.id = 'partsWarning';
@@ -184,42 +185,63 @@
     if (fileInput.files && fileInput.files[0]) loadFile(fileInput.files[0]);
   });
 
-  // Auto Setting: estimasi kompleksitas warna dan detail dari gambar sumber.
+  // Auto Setting: estimasi palet dengan galat kuantisasi, bukan jumlah
+  // warna mentah. Ini menghindari rekomendasi 6 warna untuk gambar hitam-putih
+  // yang hanya memiliki banyak piksel anti-alias.
   var autoBtn = document.getElementById('autoSettings');
   var autoInfo = document.getElementById('autoInfo');
   autoBtn.addEventListener('click', function () {
     if (!imgEl) { autoInfo.textContent = 'Impor gambar terlebih dahulu.'; return; }
     var sample = document.createElement('canvas');
-    sample.width = 80; sample.height = 80;
+    var sw = 128, sh = Math.max(32, Math.round(128 * imgEl.naturalHeight / imgEl.naturalWidth));
+    if (sh > 128) { sh = 128; sw = Math.max(32, Math.round(128 * imgEl.naturalWidth / imgEl.naturalHeight)); }
+    sample.width = sw; sample.height = sh;
     var ctx = sample.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(imgEl, 0, 0, 80, 80);
-    var px = ctx.getImageData(0, 0, 80, 80).data;
-    var buckets = new Set(); var edges = 0; var opaque = 0;
-    for (var y = 0; y < 80; y++) {
-      for (var x = 0; x < 80; x++) {
-        var i = (y * 80 + x) * 4;
-        if (px[i + 3] < 12) continue;
-        opaque++;
-        buckets.add((px[i] >> 4) + ',' + (px[i + 1] >> 4) + ',' + (px[i + 2] >> 4));
-        if (x && y) {
-          var left = i - 4, up = i - 320;
-          var dl = Math.abs(px[i]-px[left]) + Math.abs(px[i+1]-px[left+1]) + Math.abs(px[i+2]-px[left+2]);
-          var du = Math.abs(px[i]-px[up]) + Math.abs(px[i+1]-px[up+1]) + Math.abs(px[i+2]-px[up+2]);
-          if (dl + du > 100) edges++;
-        }
-      }
+    ctx.drawImage(imgEl, 0, 0, sw, sh);
+    var px = ctx.getImageData(0, 0, sw, sh).data;
+    var samples = [], edges = 0, opaque = 0, chroma = 0;
+    for (var y = 0; y < sh; y++) for (var x = 0; x < sw; x++) {
+      var i = (y * sw + x) * 4; if (px[i + 3] < 16) continue;
+      var r = px[i], g = px[i+1], b = px[i+2];
+      samples.push([r,g,b]); opaque++; chroma += Math.max(r,g,b)-Math.min(r,g,b);
+      if (x) { var l=i-4; if (Math.abs(r-px[l])+Math.abs(g-px[l+1])+Math.abs(b-px[l+2]) > 72) edges++; }
+      if (y) { var u=i-sw*4; if (Math.abs(r-px[u])+Math.abs(g-px[u+1])+Math.abs(b-px[u+2]) > 72) edges++; }
     }
-    var complexity = opaque ? edges / opaque : 0;
-    var colors = Math.max(1, Math.min(34, Math.round(Math.sqrt(buckets.size) * 1.15)));
-    var parts = Math.max(12, Math.min(150, Math.round(12 + complexity * 240)));
+    if (!samples.length) { autoInfo.textContent = 'Gambar tidak memiliki area yang dapat dianalisis.'; return; }
+    var rms = Infinity, chosen = 2;
+    for (var k = 1; k <= 12; k++) {
+      var centers = window.PNG2AM.kmeans(samples, k, 18);
+      var err = 0;
+      for (var q = 0; q < samples.length; q++) {
+        var best = Infinity;
+        for (var c = 0; c < centers.length; c++) {
+          var dr=samples[q][0]-centers[c][0], dg=samples[q][1]-centers[c][1], db=samples[q][2]-centers[c][2];
+          var d=dr*dr+dg*dg+db*db; if (d<best) best=d;
+        }
+        err += best;
+      }
+      rms = Math.sqrt(err / samples.length / 3);
+      if (rms <= 17) { chosen = k; break; }
+      chosen = k;
+    }
+    var edgeRatio = edges / Math.max(1, opaque * 2);
+    var avgChroma = chroma / opaque;
+    var colors = avgChroma < 9 ? Math.max(2, Math.min(4, chosen)) : Math.max(2, Math.min(34, chosen + (rms > 25 ? 2 : 0)));
+    if (avgChroma < 5 && rms < 20) colors = Math.min(3, colors);
+    var detail = edgeRatio > .20 ? 0.65 : (edgeRatio > .10 ? 0.9 : 1.5);
+    var parts = Math.max(24, Math.min(150, Math.round(24 + edgeRatio * 180)));
+    var minArea = edgeRatio > .18 ? 0 : (edgeRatio > .09 ? 1 : 2);
+    var work = (imgEl.naturalWidth > 1800 || imgEl.naturalHeight > 1800) ? '1024' : '768';
     document.getElementById('colors').value = colors;
-    document.getElementById('detail').value = complexity > .22 ? '1.4' : (complexity > .1 ? '1.0' : '0.7');
+    document.getElementById('detail').value = detail.toFixed(1);
     document.getElementById('parts').value = parts;
-    document.getElementById('minArea').value = complexity > .2 ? 2 : 4;
-    document.getElementById('work').value = complexity > .2 ? '1024' : '768';
-    ['colors','detail','parts'].forEach(function (id) { document.getElementById(id).dispatchEvent(new Event('input')); });
+    document.getElementById('minArea').value = minArea;
+    document.getElementById('bgTolerance').value = 28;
+    document.getElementById('work').value = work;
+    ['colors','detail','parts','bgTolerance'].forEach(function (id) { document.getElementById(id).dispatchEvent(new Event('input')); });
+    document.getElementById('work').dispatchEvent(new Event('change'));
     updatePartsWarning();
-    autoInfo.textContent = 'Rekomendasi diterapkan: ' + colors + ' warna, ' + parts + ' layer. Lu masih bisa mengubahnya.';
+    autoInfo.textContent = 'Auto: ' + colors + ' warna, detail ' + detail.toFixed(1) + ', resolusi ' + work + ' px. Nilai bisa disesuaikan lagi.';
   });
 
   function loadFile(file) {
@@ -255,7 +277,22 @@
     var c = document.createElement('canvas');
     c.width = cw; c.height = ch;
     var ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, cw, ch);
+    var removeBg = document.getElementById('removeBg').checked;
+    // Background OFF: selalu kompositkan ke bidang putih utuh. Background ON:
+    // isi letterbox dengan warna rata-rata empat sudut gambar agar flood-fill
+    // bisa mengenali latar meskipun rasio kanvas berbeda dari rasio foto.
+    if (removeBg) {
+      var sample = document.createElement('canvas'); sample.width = 4; sample.height = 1;
+      var sx = sample.getContext('2d'); sx.fillStyle = '#FFFFFF'; sx.fillRect(0,0,4,1);
+      sx.drawImage(img, 0, 0, 1, 1, 0, 0, 1, 1);
+      sx.drawImage(img, w-1, 0, 1, 1, 1, 0, 1, 1);
+      sx.drawImage(img, 0, h-1, 1, 1, 2, 0, 1, 1);
+      sx.drawImage(img, w-1, h-1, 1, 1, 3, 0, 1, 1);
+      var corners = sx.getImageData(0,0,4,1).data, cr=0,cg=0,cb=0;
+      for (var ci=0; ci<4; ci++) { cr+=corners[ci*4]; cg+=corners[ci*4+1]; cb+=corners[ci*4+2]; }
+      ctx.fillStyle = 'rgb('+Math.round(cr/4)+','+Math.round(cg/4)+','+Math.round(cb/4)+')';
+    } else ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, cw, ch);
     var scale = Math.min(cw / w, ch / h);
     var dw = Math.max(1, Math.round(w * scale));
     var dh = Math.max(1, Math.round(h * scale));
@@ -285,6 +322,7 @@
           minArea: parseFloat(document.getElementById('minArea').value) || 0,
           maxParts: parseInt(document.getElementById('parts').value, 10) || 12,
           removeBackground: document.getElementById('removeBg').checked,
+          bgTolerance: parseInt(document.getElementById('bgTolerance').value, 10) || 30,
           outWidth: outWidth,
           outHeight: outHeight,
           title: document.getElementById('title').value || 'PNG ke AM',
