@@ -25,6 +25,7 @@ export const icons = {
   split: P('<path d="M12 3v18M4 7l4 5-4 5M20 7l-4 5 4 5"/>'),
   face: P('<circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/><path d="M8.5 15.5c1 .9 2.2 1.3 3.5 1.3s2.5-.4 3.5-1.3"/>'),
   memo: P('<path d="M12 4v6l4 2"/><circle cx="12" cy="12" r="9"/>'),
+  text: P('<path d="M4 6V4h16v2"/><path d="M12 4v16"/><path d="M9 20h6"/>'),
 };
 
 export function icon(name, size = 16) {

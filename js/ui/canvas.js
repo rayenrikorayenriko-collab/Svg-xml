@@ -107,51 +107,43 @@ export class CanvasEditor {
       // split
       this.svg.style.visibility = 'visible';
       this.srcImg.classList.remove('hidden');
-      const rect = this.stage.getBoundingClientRect();
       const mid = this.splitRatio == null ? 0.5 : this.splitRatio;
-      const px = rect.left + rect.width * mid;
-      const clip = `inset(0 0 0 ${(mid * 100).toFixed(2)}%)`;
-      // original shows on the left of the handle, vector on the right
-      this.srcImg.style.clipPath = `inset(0 ${((1 - mid) * 100).toFixed(2)}% 0 0)`;
-      this.svg.style.clipPath = clip;
       const handle = document.createElement('div');
       handle.className = 'compare-handle';
-      const placeHandle = (ratio) => {
-        const wrapRect = this.wrap.getBoundingClientRect();
-        const stageRect = this.stage.getBoundingClientRect();
-        const x = (stageRect.left - wrapRect.left) + stageRect.width * ratio;
-        handle.style.left = `${x}px`;
-      };
-      const applyRatio = (ratio) => {
-        const mr = Math.max(0.01, Math.min(0.99, ratio));
-        this.splitRatio = mr;
-        // Update the divider and both image clips in one synchronous frame.
-        placeHandle(mr);
-        this.srcImg.style.clipPath = `inset(0 ${(1 - mr) * 100}% 0 0)`;
-        this.svg.style.clipPath = `inset(0 0 0 ${mr * 100}%)`;
-      };
-      const drag = (ev) => {
+      handle.setAttribute('role', 'slider');
+      handle.setAttribute('aria-label', 'Original and vector comparison divider');
+      handle.setAttribute('aria-valuemin', '3');
+      handle.setAttribute('aria-valuemax', '97');
+      const placeSplit = (clientX) => {
         const r = this.stage.getBoundingClientRect();
-        if (!r.width) return;
-        applyRatio((ev.clientX - r.left) / r.width);
+        const artLeft = r.left + this.tx;
+        const artWidth = (this.doc?.width || this.svg.viewBox.baseVal.width || r.width) * this.scale;
+        const mr = Math.max(0.03, Math.min(0.97, (clientX - artLeft) / Math.max(1, artWidth)));
+        this.splitRatio = mr;
+        const lineX = this.tx + artWidth * mr;
+        handle.style.left = `${lineX}px`;
+        // Clip the two layers to the same source-image coordinate, so the
+        // divider and the visible comparison edge cannot drift apart.
+        const leftPct = (mr * 100).toFixed(4);
+        this.srcImg.style.clipPath = `inset(0 ${(100 - mr * 100).toFixed(4)}% 0 0)`;
+        this.svg.style.clipPath = `inset(0 0 0 ${leftPct}%)`;
+        handle.setAttribute('aria-valuenow', String(Math.round(mr * 100)));
       };
+      placeSplit(r.left + this.tx + (this.doc?.width || 1) * this.scale * mid);
       handle.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+        e.preventDefault(); e.stopPropagation();
         handle.setPointerCapture(e.pointerId);
-        drag(e);
+        placeSplit(e.clientX);
       });
       handle.addEventListener('pointermove', (e) => {
         if (!handle.hasPointerCapture(e.pointerId)) return;
-        e.preventDefault();
-        drag(e);
+        e.preventDefault(); placeSplit(e.clientX);
       });
-      const finish = (e) => {
-        if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+      const finishDrag = (e) => {
+        if (handle.hasPointerCapture?.(e.pointerId)) handle.releasePointerCapture(e.pointerId);
       };
-      handle.addEventListener('pointerup', finish);
-      handle.addEventListener('pointercancel', finish);
-      placeHandle(mid);
+      handle.addEventListener('pointerup', finishDrag);
+      handle.addEventListener('pointercancel', finishDrag);
       this.wrap.appendChild(handle);
       const l1 = document.createElement('div'); l1.className = 'compare-label'; l1.textContent = 'ORIGINAL'; l1.style.left = '10px'; this.wrap.appendChild(l1);
       const l2 = document.createElement('div'); l2.className = 'compare-label'; l2.textContent = 'VECTOR'; l2.style.right = '10px'; this.wrap.appendChild(l2);
@@ -223,15 +215,7 @@ export class CanvasEditor {
   }
 
   _bindResize() {
-    let lastW = 0, lastH = 0;
-    const ro = new ResizeObserver((entries) => {
-      const box = entries[0]?.contentRect;
-      if (!box || !this.doc) return;
-      if (Math.abs(box.width - lastW) < 1 && Math.abs(box.height - lastH) < 1) return;
-      lastW = box.width; lastH = box.height;
-      // Re-fit on responsive viewport changes so artwork stays centered.
-      this.fit();
-    });
+    const ro = new ResizeObserver(() => { this.applyTransform(); });
     ro.observe(this.stage);
   }
 }
