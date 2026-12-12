@@ -36,12 +36,31 @@ export class CanvasEditor {
   }
 
   setSourceImage(dataURL) {
-    if (dataURL) {
-      this.srcImg.src = dataURL;
-      this.srcImg.classList.remove('hidden');
-      this.srcImg.width = this.doc ? this.doc.width : this.srcImg.naturalWidth;
-      this.srcImg.height = this.doc ? this.doc.height : this.srcImg.naturalHeight;
-    } else this.srcImg.classList.add('hidden');
+    if (!dataURL) {
+      this.srcImg.onload = null;
+      this.srcImg.removeAttribute('src');
+      this.srcImg.classList.add('hidden');
+      return;
+    }
+
+    // A data URL is decoded asynchronously. Do not read naturalWidth/Height
+    // immediately after assigning src: on mobile they are commonly still 0.
+    this.srcImg.onload = () => {
+      const width = this.doc?.width || this.srcImg.naturalWidth;
+      const height = this.doc?.height || this.srcImg.naturalHeight;
+      if (width > 0 && height > 0) {
+        this.srcImg.setAttribute('width', String(width));
+        this.srcImg.setAttribute('height', String(height));
+      }
+      this.fit();
+    };
+    this.srcImg.src = dataURL;
+    this.srcImg.classList.remove('hidden');
+    if (this.doc?.width > 0 && this.doc?.height > 0) {
+      this.srcImg.setAttribute('width', String(this.doc.width));
+      this.srcImg.setAttribute('height', String(this.doc.height));
+    }
+    if (this.srcImg.complete && this.srcImg.naturalWidth) this.srcImg.onload();
   }
 
   render() {
@@ -159,11 +178,16 @@ export class CanvasEditor {
   }
 
   fit() {
-    if (!this.doc) return;
+    if (!this.doc?.width || !this.doc?.height) return;
     const r = this.stage.getBoundingClientRect();
-    const pad = 48;
-    const s = Math.min((r.width - pad) / this.doc.width, (r.height - pad) / this.doc.height);
+    // ResizeObserver may fire before mobile grid layout has assigned a size.
+    if (!r.width || !r.height) return;
+    const pad = Math.min(48, Math.max(12, Math.min(r.width, r.height) * 0.08));
+    const availableWidth = Math.max(1, r.width - pad * 2);
+    const availableHeight = Math.max(1, r.height - pad * 2);
+    const s = Math.min(availableWidth / this.doc.width, availableHeight / this.doc.height);
     this.scale = Math.max(0.02, Math.min(s, 6));
+    // Translate the scaled document into the exact center of the stage.
     this.tx = (r.width - this.doc.width * this.scale) / 2;
     this.ty = (r.height - this.doc.height * this.scale) / 2;
     this.applyTransform();
