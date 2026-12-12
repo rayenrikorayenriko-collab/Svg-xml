@@ -96,7 +96,8 @@ export function exportSVG(doc, profileId = 'svg-1.1', opts = {}) {
 
   let svg = [header, ...body, '</svg>'].join(P.minify ? '' : '\n');
   if (P.minify) svg = svg.replace(/\n/g, '');
-  return { content: svg, filename: `vectorforge-${profileId}.svg`, mime: 'image/svg+xml', bytes: byteLen(svg) };
+  const filenameBase = safeFileBase(opts.filenameBase || opts.title);
+  return { content: svg, filename: `${filenameBase}-${profileId}.svg`, mime: 'image/svg+xml', bytes: byteLen(svg) };
 }
 
 function minifyD(d) {
@@ -109,4 +110,11 @@ function round(n, p) {
   return Math.round(n * f) / f;
 }
 
+function safeFileBase(value) {
+  const cleaned = String(value || 'vectorforge-project')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return cleaned || 'vectorforge-project';
+}
 export function byteLen(s) { return new TextEncoder().encode(s).length; }

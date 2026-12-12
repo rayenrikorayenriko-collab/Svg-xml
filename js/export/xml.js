@@ -4,12 +4,15 @@
    A) Android VectorDrawable XML
    B) SVG-as-XML
    C) Generic/graphics XML (documented, limited)
+   D) Native Alight Motion project XML
    ============================================================ */
 import { closeAllPaths } from '../engine/quality.js';
+import { exportAlightMotion } from './alight.js';
 
 export const XML_PROFILES = {
   'android-vector': {
     label: 'Android VectorDrawable XML',
+    desc: 'Android vector drawable resource; not an Alight Motion project.',
     target: 'Android Studio / aapt (res/drawable)',
     ext: 'xml',
     notes: 'Each color layer becomes a <path>. Only solid fills and closed subpaths are supported; gradients & dash arrays are flattened.',
@@ -17,6 +20,7 @@ export const XML_PROFILES = {
   },
   'svg-xml': {
     label: 'SVG XML',
+    desc: 'SVG document serialized as XML for SVG-compatible software.',
     target: 'Generic XML consumers / SVG parsers',
     ext: 'xml',
     notes: 'Same geometry as SVG but emitted as a namespaced XML document.',
@@ -24,10 +28,19 @@ export const XML_PROFILES = {
   },
   'graphics-xml': {
     label: 'Generic Graphics XML',
+    desc: 'Readable VECTORFORGE-specific layer and path document.',
     target: 'Custom pipelines (documented schema)',
     ext: 'xml',
     notes: 'A readable, self-describing XML describing layers, parts, colors and path data.',
     limits: ['not directly importable by drawing apps', 'schema is VECTORFORGE-specific'],
+  },
+  'alight-motion': {
+    label: 'Alight Motion Project XML (.xml)',
+    desc: 'Native Alight Motion project structure based on your working example.',
+    target: 'Alight Motion Android · Project Import',
+    ext: 'xml',
+    notes: 'Creates a scene with native shape, transform/location, fillColor, path and contour elements.',
+    limits: ['import into Alight Motion to verify compatibility on your app version'],
   },
 };
 
@@ -35,6 +48,15 @@ function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').
 function round(n, p = 2) { const f = Math.pow(10, p); return Math.round(n * f) / f; }
 
 export function exportXML(doc, profileId = 'android-vector', opts = {}) {
+  if (profileId === 'alight-motion') {
+    const out = exportAlightMotion(doc, opts.amPreset || 'am-optimized', opts);
+    return {
+      ...out,
+      paths: out.stats?.shapes ?? 0,
+      warnings: out.unsupported || [],
+      target: 'Alight Motion Android · Project Import',
+    };
+  }
   switch (profileId) {
     case 'android-vector': return androidVector(doc, opts);
     case 'svg-xml': return svgXml(doc, opts);
@@ -80,7 +102,7 @@ function androidVector(doc, opts) {
   warn.push('This is an Android graphics resource. It is NOT an Alight Motion project file.');
 
   const content = lines.join('\n');
-  return { content, filename: `vectorforge-android-vector.xml`, mime: 'application/xml', bytes: byteLen(content), warnings: warn, paths: emitted };
+  return { content, filename: `${safeFileBase(opts.filenameBase || opts.title)}-android-vector.xml`, mime: 'application/xml', bytes: byteLen(content), warnings: warn, paths: emitted };
 }
 
 function androidPathData(d) {
@@ -112,7 +134,7 @@ function svgXml(doc, opts) {
   }
   lines.push('</svg>');
   const content = lines.join('\n');
-  return { content, filename: 'vectorforge-svg.xml', mime: 'application/xml', bytes: byteLen(content), warnings: [] };
+  return { content, filename: `${safeFileBase(opts.filenameBase || opts.title)}-svg.xml`, mime: 'application/xml', bytes: byteLen(content), warnings: [] };
 }
 
 /* ---------- C. Generic graphics XML ---------- */
@@ -134,7 +156,14 @@ function graphicsXml(doc, opts) {
   lines.push('  </document>');
   lines.push('</vectorforge>');
   const content = lines.join('\n');
-  return { content, filename: 'vectorforge-graphics.xml', mime: 'application/xml', bytes: byteLen(content), warnings: ['Custom VECTORFORGE schema — not importable by drawing apps directly.'] };
+  return { content, filename: `${safeFileBase(opts.filenameBase || opts.title)}-graphics.xml`, mime: 'application/xml', bytes: byteLen(content), warnings: ['Custom VECTORFORGE schema — not importable by drawing apps directly.'] };
 }
 
+function safeFileBase(value) {
+  const cleaned = String(value || 'vectorforge-project')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return cleaned || 'vectorforge-project';
+}
 export function byteLen(s) { return new TextEncoder().encode(s).length; }
