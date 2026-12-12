@@ -2,11 +2,11 @@
    VECTORFORGE STUDIO — main controller
    ============================================================ */
 import { EngineClient } from './engine/workerClient.js';
-import { DEFAULT_SETTINGS, PART_PRESETS, STYLE_PRESETS } from './engine/vectorize.js';
+import { DEFAULT_SETTINGS, PART_PRESETS, STYLE_PRESETS, applyStylePreset } from './engine/vectorize.js';
 import { validateDocument, parsePathD, closeAllPaths } from './engine/quality.js';
 import { CanvasEditor } from './ui/canvas.js';
 import { LayersPanel, PalettePanel } from './ui/layers.js';
-import { buildRightPanel, syncRightPanel, setPortraitNote } from './ui/rightpanel.js';
+import { buildRightPanel, syncRightPanel, setPortraitNote, setTextNote } from './ui/rightpanel.js';
 import { openExportStudio } from './ui/exportStudio.js';
 import { toast } from './ui/toast.js';
 import { openModal } from './ui/modal.js';
@@ -78,8 +78,7 @@ const palettePanel = new PalettePanel({
 
 /* ---------------- boot ---------------- */
 function boot() {
-  // Prevent accidental form submission / page navigation on mobile taps.
-  // The studio has action buttons only; none should submit a form.
+  // Explicit button types prevent accidental form submissions on mobile browsers.
   document.querySelectorAll('button').forEach((button) => { button.type = 'button'; });
   const buttonTypeObserver = new MutationObserver((records) => {
     for (const record of records) for (const node of record.addedNodes) {
@@ -91,19 +90,15 @@ function boot() {
   buttonTypeObserver.observe(document.body, { childList: true, subtree: true });
 
   buildRightPanel(els.rightScroll, state.settings, onSettingChange);
-  // On narrow screens combine the desktop left-panel sections into the
-  // settings scroller so Layers, Palette and Source remain reachable.
+  // On phones the left rail is hidden; append its sections to the settings
+  // scroller so Layers, Palette and Source remain accessible.
   const leftPanelScroll = document.querySelector('.panel-left .panel-scroll');
   const mobilePanelQuery = window.matchMedia('(max-width: 900px)');
   const syncMobilePanels = () => {
     if (!leftPanelScroll) return;
-    const target = mobilePanelQuery.matches ? els.rightScroll : leftPanelScroll;
-    const source = mobilePanelQuery.matches ? leftPanelScroll : els.rightScroll;
-    [...source.querySelectorAll(':scope > .sec[data-mobile-left]')].forEach((section) => target.appendChild(section));
     if (mobilePanelQuery.matches) {
       [...leftPanelScroll.querySelectorAll(':scope > .sec')].forEach((section) => {
-        section.dataset.mobileLeft = 'true';
-        els.rightScroll.appendChild(section);
+        section.dataset.mobileLeft = 'true'; els.rightScroll.appendChild(section);
       });
     } else {
       [...els.rightScroll.querySelectorAll(':scope > .sec[data-mobile-left]')].forEach((section) => leftPanelScroll.appendChild(section));
@@ -111,11 +106,10 @@ function boot() {
   };
   syncMobilePanels();
   mobilePanelQuery.addEventListener?.('change', syncMobilePanels);
-  if (els.st.engine) {
-    els.st.engine.textContent = engine.usingWorker ? 'Web Worker' : 'Main thread';
-    els.st.engine.style.color = engine.usingWorker ? 'var(--ok)' : 'var(--warn)';
-  }
+  els.st.engine.textContent = engine.usingWorker ? 'Web Worker' : 'Main thread';
+  els.st.engine.style.color = engine.usingWorker ? 'var(--ok)' : 'var(--warn)';
   wireTopbar();
+  syncTopbarControls();
   wireCanvasToolbar();
   wireLayerButtons();
   wireDropzone();
@@ -237,6 +231,7 @@ async function runProcess() {
     palettePanel.setDoc(doc);
     syncRightPanel(els.rightScroll, state.settings);
     setPortraitNote(els.rightScroll, analysis);
+    setTextNote(els.rightScroll, state.doc);
     updateStatusBar();
     runValidation(false);
     if (analysis && analysis.warnings && analysis.warnings.length) {
@@ -260,7 +255,19 @@ function onSettingChange(key, value, meta = {}) {
   if (key === '__export__') { openExportStudio(state.doc, { toast: (m, t) => toast(m, { type: t }) }); return; }
   if (key === '__validate__') { runValidation(true); return; }
 
+  // A template rewrites the WHOLE settings object (geometry, curve, colour,
+  // processing) — not just the colour count — then the panel re-syncs.
+  if (key === 'style') {
+    state.settings = applyStylePreset(state.settings, value);
+    syncRightPanel(els.rightScroll, state.settings);
+    syncTopbarControls();
+    if (autoProcess()) requestProcess();
+    return;
+  }
+
+  if (key === 'cornerSmoothing') state.settings.cornerMode = 'custom';
   state.settings[key] = value;
+  if (key === 'cornerSmoothing') syncRightPanel(els.rightScroll, state.settings);
 
   // Part preset expands to concrete numbers
   if (key === 'partPreset' && value !== 'custom' && PART_PRESETS[value]) {
@@ -268,12 +275,6 @@ function onSettingChange(key, value, meta = {}) {
     state.settings.targetParts = pp.parts;
     state.settings.maxColors = Math.max(state.settings.minColors, pp.colors);
     state.settings.minPathSize = pp.minArea;
-    syncRightPanel(els.rightScroll, state.settings);
-  }
-  // style preset quick-sets color count when switching modes
-  if (key === 'style' && value !== 'custom' && STYLE_PRESETS[value]) {
-    const sp = STYLE_PRESETS[value];
-    state.settings.maxColors = Math.max(state.settings.minColors, sp.colors);
     syncRightPanel(els.rightScroll, state.settings);
   }
 
@@ -285,6 +286,13 @@ function onSettingChange(key, value, meta = {}) {
     return;
   }
   if (autoProcess()) requestProcess();
+}
+
+/** Keep the top-bar segmented controls in step with the active settings. */
+function syncTopbarControls() {
+  document.querySelectorAll('#quality-seg button').forEach(b => {
+    b.classList.toggle('active', b.dataset.q === state.settings.quality);
+  });
 }
 
 function autoProcess() {
@@ -535,6 +543,7 @@ function wireTopbar() {
     state.settings = { ...DEFAULT_SETTINGS };
     state.settings.style = 'standard';
     syncRightPanel(els.rightScroll, state.settings);
+    syncTopbarControls();
     setPortraitNote(els.rightScroll, null);
     toast('Settings reset to defaults.', { type: 'ok' });
     if (state.imageData) requestProcess();
