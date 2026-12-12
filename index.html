@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VECTORFORGE STUDIO — PNG/JPG to SVG &amp; XML Vectorization</title>
+<meta name="description" content="Professional raster-to-vector studio: trace PNG, JPG, JPEG, WEBP into clean, editable SVG and XML with layer/part control and Alight Motion export." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23E53935'/%3E%3Cpath d='M9 24 16 8l7 16-7-5z' fill='%23fff'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./css/tokens.css" />
+<link rel="stylesheet" href="./css/base.css" />
+<link rel="stylesheet" href="./css/layout.css" />
+<link rel="stylesheet" href="./css/components.css" />
+</head>
+<body>
+<div id="app">
+  <!-- ========================= TOP BAR ========================= -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M4 20 12 4l8 16-8-5z" fill="currentColor" stroke="none"/>
+        </svg>
+      </div>
+      <div class="name">VECTORFORGE<small>STUDIO</small></div>
+    </div>
+
+    <div class="seg" id="quality-seg" role="tablist" aria-label="Vector quality mode">
+      <button data-q="smooth" class="active" title="Prioritise smooth, natural forms">Smooth Vector</button>
+      <button data-q="precision" title="Prioritise detail &amp; shape accuracy">Precision Vector</button>
+    </div>
+
+    <div class="spacer"></div>
+
+    <button class="btn sm ghost" id="btn-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+    <button class="btn sm ghost" id="btn-redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
+    <button class="btn sm ghost" id="btn-reset" title="Reset all settings">Reset</button>
+    <div class="divider" style="width:1px;height:22px;background:var(--line)"></div>
+    <button class="btn sm" id="btn-reprocess" title="Reprocess with current settings">Process</button>
+    <button class="btn sm accent" id="btn-export" title="Export SVG / XML">Export</button>
+    <button class="btn sm primary" id="btn-upload">Upload Image</button>
+    <input type="file" id="file-input" accept="image/png,image/jpeg,image/jpg,image/webp" class="hidden" />
+  </header>
+
+  <!-- ========================= LEFT PANEL ========================= -->
+  <aside class="panel panel-left">
+    <div class="panel-scroll">
+      <section class="sec" data-sec="source">
+        <div class="sec-head"><h3>Source Image</h3><span class="chev">▾</span></div>
+        <div class="sec-body">
+          <img id="src-thumb" class="thumb" alt="Source preview" />
+          <div class="field-label"><span id="src-name" class="ellipsis">No image</span></div>
+          <div class="field-label"><span>Dimensions</span><span class="val" id="src-dims">—</span></div>
+          <div class="field-label"><span>Upload limit</span><span class="val">8192px · 24MB</span></div>
+        </div>
+      </section>
+
+      <section class="sec" data-sec="layers">
+        <div class="sec-head"><h3>Layers &amp; Parts</h3><span class="chev">▾</span></div>
+        <div class="sec-body">
+          <div class="row" style="gap:6px">
+            <input type="text" id="layer-filter" placeholder="Filter parts…" />
+          </div>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <button class="btn sm ghost" id="btn-select-all" title="Select all parts">Select all</button>
+            <button class="btn sm ghost" id="btn-hide-sel" title="Hide selected">Hide</button>
+            <button class="btn sm ghost" id="btn-show-sel" title="Show selected">Show</button>
+            <button class="btn sm ghost" id="btn-del-sel" title="Delete selected">Delete</button>
+            <button class="btn sm ghost" id="btn-merge-sel" title="Merge selected parts into one">Merge</button>
+            <button class="btn sm ghost" id="btn-split-sel" title="Split a compound part back into separate subpaths">Split</button>
+            <button class="btn sm ghost" id="btn-dup-sel" title="Duplicate selected layer/part">Duplicate</button>
+          </div>
+          <div id="layer-list" class="col" style="gap:5px">
+            <p class="hint">No vector parts yet. Upload an image and press Process.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec" data-sec="palette">
+        <div class="sec-head"><h3>Color Palette</h3><span class="chev">▾</span></div>
+        <div class="sec-body">
+          <div id="palette-grid" class="palette-grid"></div>
+          <div class="row" style="gap:6px">
+            <div class="color-input grow" id="palette-edit-wrap">
+              <input type="color" id="palette-edit" value="#e53935" />
+              <input class="hex-entry" id="palette-hex" type="text" value="#E53935" spellcheck="false" />
+            </div>
+            <button class="btn sm" id="btn-apply-color" title="Apply color to selected layer/part">Apply</button>
+          </div>
+          <div class="hint">Click a swatch to target the selected layer. Use the × on a swatch to drop that color.</div>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- ========================= CENTER ========================= -->
+  <main class="panel panel-center">
+    <div class="canvas-wrap" id="canvas-wrap">
+      <div id="canvas-stage" class="canvas-stage checker">
+        <svg id="vf-svg" xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>
+        <img id="vf-src-img" class="hidden" alt="Raster source overlay" />
+        <canvas id="vf-wave" class="hidden"></canvas>
+      </div>
+      <div id="grid-overlay" class="grid-overlay hidden"></div>
+
+      <!-- toolbar left -->
+      <div class="canvas-toolbar">
+        <button class="btn icon sm ghost" id="btn-zoom-out" title="Zoom out">−</button>
+        <span class="zoom-readout" id="zoom-readout">100%</span>
+        <button class="btn icon sm ghost" id="btn-zoom-in" title="Zoom in">+</button>
+        <button class="btn sm ghost" id="btn-fit" title="Fit to screen">Fit</button>
+        <button class="btn sm ghost" id="btn-grid" title="Toggle grid">Grid</button>
+        <button class="btn sm ghost" id="btn-checker" title="Toggle transparency checkerboard">Checker</button>
+      </div>
+      <!-- toolbar right -->
+      <div class="canvas-toolbar right">
+        <div class="seg" id="view-seg">
+          <button data-view="vector" class="active" title="Show vector result">Vector</button>
+          <button data-view="original" title="Show original raster">Original</button>
+          <button data-view="split" title="Before / after split view">Split</button>
+        </div>
+      </div>
+
+      <!-- dropzone -->
+      <div class="dropzone" id="dropzone">
+        <div class="dz-icon">
+          <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 16V4m0 0L8 8m4-4 4 4"/>
+            <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+          </svg>
+        </div>
+        <h2>Drop PNG · JPG · JPEG · WEBP</h2>
+        <p class="dz-hint">Files stay in your browser — processing runs locally in a Web Worker. No upload server.</p>
+        <button class="btn primary wide" id="dz-btn" style="width:auto">Choose file or drag here</button>
+        <p class="dz-hint">Max 8192px · 24 MB</p>
+      </div>
+    </div>
+  </main>
+
+  <!-- ========================= RIGHT PANEL ========================= -->
+  <aside class="panel panel-right">
+    <div class="panel-scroll" id="right-scroll"></div>
+  </aside>
+
+  <!-- ========================= STATUS BAR ========================= -->
+  <footer class="statusbar">
+    <div class="cell"><span id="status-dot" class="status-dot"></span><span id="status-text">Idle</span></div>
+    <div class="cell grow-cell">
+      <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+      <span id="progress-label" class="ellipsis">Ready</span>
+    </div>
+    <div class="cell">Parts <b id="st-parts">0</b></div>
+    <div class="cell">Paths <b id="st-paths">0</b></div>
+    <div class="cell">Nodes <b id="st-nodes">0</b></div>
+    <div class="cell">Colors <b id="st-colors">0</b></div>
+    <div class="cell">Canvas <b id="st-dims">—</b></div>
+    <div class="cell">Size <b id="st-size">—</b></div>
+    <div class="cell">Validation <b id="st-valid">—</b></div>
+    <div class="cell" title="Engine backend">Engine <b id="st-engine">—</b></div>
+  </footer>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="modal-root"></div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
