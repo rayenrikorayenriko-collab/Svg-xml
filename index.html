@@ -18,7 +18,14 @@
 <div id="app">
   <!-- ========================= TOP BAR ========================= -->
   <header class="topbar">
-
+    <div class="brand">
+      <div class="mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M4 20 12 4l8 16-8-5z" fill="currentColor" stroke="none"/>
+        </svg>
+      </div>
+      <div class="name">VECTORFORGE<small>STUDIO</small></div>
+    </div>
 
     <div class="seg" id="quality-seg" role="tablist" aria-label="Vector quality mode">
       <button data-q="smooth" class="active" title="Prioritise smooth, natural forms">Smooth Vector</button>
@@ -125,7 +132,6 @@
           </svg>
         </div>
         <h2>Drop PNG · JPG · JPEG · WEBP</h2>
-        <p class="dz-hint">Files stay in your browser — processing runs locally in a Web Worker. No upload server.</p>
         <button class="btn primary wide" id="dz-btn" style="width:auto">Choose file or drag here</button>
         <p class="dz-hint">Max 8192px · 24 MB</p>
       </div>
@@ -151,7 +157,6 @@
     <div class="cell">Canvas <b id="st-dims">—</b></div>
     <div class="cell">Size <b id="st-size">—</b></div>
     <div class="cell">Validation <b id="st-valid">—</b></div>
-    <div class="cell" title="Engine backend">Engine <b id="st-engine">—</b></div>
   </footer>
 </div>
 
