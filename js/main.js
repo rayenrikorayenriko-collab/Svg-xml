@@ -78,7 +78,39 @@ const palettePanel = new PalettePanel({
 
 /* ---------------- boot ---------------- */
 function boot() {
+  // Prevent accidental form submission / page navigation on mobile taps.
+  // The studio has action buttons only; none should submit a form.
+  document.querySelectorAll('button').forEach((button) => { button.type = 'button'; });
+  const buttonTypeObserver = new MutationObserver((records) => {
+    for (const record of records) for (const node of record.addedNodes) {
+      if (node.nodeType !== 1) continue;
+      if (node.matches?.('button')) node.type = 'button';
+      node.querySelectorAll?.('button').forEach((button) => { button.type = 'button'; });
+    }
+  });
+  buttonTypeObserver.observe(document.body, { childList: true, subtree: true });
+
   buildRightPanel(els.rightScroll, state.settings, onSettingChange);
+  // On narrow screens combine the desktop left-panel sections into the
+  // settings scroller so Layers, Palette and Source remain reachable.
+  const leftPanelScroll = document.querySelector('.panel-left .panel-scroll');
+  const mobilePanelQuery = window.matchMedia('(max-width: 900px)');
+  const syncMobilePanels = () => {
+    if (!leftPanelScroll) return;
+    const target = mobilePanelQuery.matches ? els.rightScroll : leftPanelScroll;
+    const source = mobilePanelQuery.matches ? leftPanelScroll : els.rightScroll;
+    [...source.querySelectorAll(':scope > .sec[data-mobile-left]')].forEach((section) => target.appendChild(section));
+    if (mobilePanelQuery.matches) {
+      [...leftPanelScroll.querySelectorAll(':scope > .sec')].forEach((section) => {
+        section.dataset.mobileLeft = 'true';
+        els.rightScroll.appendChild(section);
+      });
+    } else {
+      [...els.rightScroll.querySelectorAll(':scope > .sec[data-mobile-left]')].forEach((section) => leftPanelScroll.appendChild(section));
+    }
+  };
+  syncMobilePanels();
+  mobilePanelQuery.addEventListener?.('change', syncMobilePanels);
   els.st.engine.textContent = engine.usingWorker ? 'Web Worker' : 'Main thread';
   els.st.engine.style.color = engine.usingWorker ? 'var(--ok)' : 'var(--warn)';
   wireTopbar();
