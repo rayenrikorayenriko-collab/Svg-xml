@@ -244,7 +244,7 @@ select { cursor: pointer; appearance: none;
 }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 .modal {
-  width: min(680px, 92vw); max-height: 86vh; overflow: hidden;
+  width: min(680px, 92vw); max-height: 86vh; max-height: 86dvh; overflow: hidden;
   background: var(--bg-2); border: var(--bw) solid var(--line);
   border-radius: var(--r-lg); box-shadow: var(--sh-pop);
   display: flex; flex-direction: column;
