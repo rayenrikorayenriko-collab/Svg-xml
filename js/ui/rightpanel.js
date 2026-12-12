@@ -114,7 +114,7 @@ export function buildRightPanel(container, settings, cb) {
     ${range('maxSide', 'Max working size (px)', 320, 2000, 20, settings.maxSide)}
     ${range('noiseReduction', 'Noise reduction', 0, 1, 0.01, settings.noiseReduction)}
     ${range('gapClose', 'Gap close (hole repair)', 0, 1, 0.01, settings.gapClose)}
-    <div class="hint">Higher working size = more detail but slower tracing. Runs in a Web Worker.</div>
+    <div class="hint">Higher working size = more detail but slower tracing.</div>
   `));
 
   /* ---------- Export & validate ---------- */
@@ -170,7 +170,13 @@ function wire(container, settings, cb) {
     btn.onclick = () => cb('partPreset', btn.dataset.partpreset, { requiresProcess: true });
   });
   container.querySelectorAll('[data-corner]').forEach(btn => {
-    btn.addEventListener('click', (e) => { e.preventDefault(); cb('cornerMode', btn.dataset.corner, { requiresProcess: true, silent: true }); });
+    btn.onclick = () => {
+      settings.cornerMode = btn.dataset.corner;
+      container.querySelectorAll('[data-corner]').forEach(b => b.classList.toggle('active', b === btn));
+      const slider = $('#set-cornerSmoothing');
+      if (slider) slider.disabled = false;
+      cb('cornerMode', btn.dataset.corner, { requiresProcess: true });
+    };
   });
 
   const rangeKeys = ['targetParts', 'maxColors', 'minColors', 'minPathSize', 'maxPaths', 'detailThreshold',
@@ -184,10 +190,18 @@ function wire(container, settings, cb) {
     el.addEventListener('input', () => {
       const val = parseFloat(el.value);
       if (out) out.textContent = fmt(val, parseFloat(el.step));
+      if (key === 'cornerSmoothing' && settings.cornerMode !== 'custom') {
+        settings.cornerMode = 'custom';
+        container.querySelectorAll('[data-corner]').forEach(b => b.classList.toggle('active', b.dataset.corner === 'custom'));
+      }
       cb(key, val, { live: true });
     });
     el.addEventListener('change', () => {
       const val = parseFloat(el.value);
+      if (key === 'cornerSmoothing' && settings.cornerMode !== 'custom') {
+        settings.cornerMode = 'custom';
+        container.querySelectorAll('[data-corner]').forEach(b => b.classList.toggle('active', b.dataset.corner === 'custom'));
+      }
       cb(key, val, { requiresProcess: true, silent: true });
     });
   }
@@ -233,6 +247,7 @@ export function syncRightPanel(container, settings) {
       if (out) out.textContent = fmt(settings[key], parseFloat(el.step));
     }
     const field = container.querySelector(`[data-rangefield="${key}"]`);
+    if (field && key === 'cornerSmoothing') el.disabled = false;
     if (field && key === 'textSnap') el.disabled = !settings.textMode;
   }
   ['autoDetectColors', 'backgroundRemoval', 'transparentBg', 'preserveGradients', 'outline', 'textMode']

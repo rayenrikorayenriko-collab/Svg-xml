@@ -107,37 +107,39 @@ export class CanvasEditor {
       // split
       this.svg.style.visibility = 'visible';
       this.srcImg.classList.remove('hidden');
+      const rect = this.stage.getBoundingClientRect();
       const mid = this.splitRatio == null ? 0.5 : this.splitRatio;
+      const px = rect.left + rect.width * mid;
+      const clip = `inset(0 0 0 ${(mid * 100).toFixed(2)}%)`;
+      // original shows on the left of the handle, vector on the right
+      this.srcImg.style.clipPath = `inset(0 ${((1 - mid) * 100).toFixed(2)}% 0 0)`;
+      this.svg.style.clipPath = clip;
       const handle = document.createElement('div');
       handle.className = 'compare-handle';
-      handle.setAttribute('role', 'slider');
-      handle.setAttribute('aria-label', 'Original and vector comparison divider');
-      handle.setAttribute('aria-valuemin', '3');
-      handle.setAttribute('aria-valuemax', '97');
-      const placeSplit = (clientX) => {
+      handle.style.touchAction = 'none';
+      handle.style.left = `calc(${(mid * 100).toFixed(2)}% )`;
+      const drag = (ev) => {
         const r = this.stage.getBoundingClientRect();
-        const artLeft = r.left + this.tx;
-        const artWidth = (this.doc?.width || this.svg.viewBox.baseVal.width || r.width) * this.scale;
-        const mr = Math.max(0.03, Math.min(0.97, (clientX - artLeft) / Math.max(1, artWidth)));
+        let mr = (ev.clientX - r.left) / r.width;
+        mr = Math.max(0.03, Math.min(0.97, mr));
         this.splitRatio = mr;
-        const lineX = this.tx + artWidth * mr;
-        handle.style.left = `${lineX}px`;
-        // Clip the two layers to the same source-image coordinate, so the
-        // divider and the visible comparison edge cannot drift apart.
-        const leftPct = (mr * 100).toFixed(4);
-        this.srcImg.style.clipPath = `inset(0 ${(100 - mr * 100).toFixed(4)}% 0 0)`;
-        this.svg.style.clipPath = `inset(0 0 0 ${leftPct}%)`;
-        handle.setAttribute('aria-valuenow', String(Math.round(mr * 100)));
+        handle.style.left = `${(mr * 100).toFixed(2)}%`;
+        this.srcImg.style.clipPath = `inset(0 ${((1 - mr) * 100).toFixed(2)}% 0 0)`;
+        this.svg.style.clipPath = `inset(0 0 0 ${(mr * 100).toFixed(2)}%)`;
       };
-      placeSplit(r.left + this.tx + (this.doc?.width || 1) * this.scale * mid);
+      // Use pointer capture on the hit target itself. This keeps the divider
+      // attached to a finger/mouse even when the pointer leaves the thin line.
       handle.addEventListener('pointerdown', (e) => {
-        e.preventDefault(); e.stopPropagation();
+        e.preventDefault();
+        e.stopPropagation();
         handle.setPointerCapture(e.pointerId);
-        placeSplit(e.clientX);
+        drag(e);
       });
       handle.addEventListener('pointermove', (e) => {
-        if (!handle.hasPointerCapture(e.pointerId)) return;
-        e.preventDefault(); placeSplit(e.clientX);
+        if (handle.hasPointerCapture(e.pointerId)) {
+          e.preventDefault();
+          drag(e);
+        }
       });
       const finishDrag = (e) => {
         if (handle.hasPointerCapture?.(e.pointerId)) handle.releasePointerCapture(e.pointerId);
