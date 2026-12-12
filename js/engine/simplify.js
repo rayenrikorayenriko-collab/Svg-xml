@@ -124,6 +124,53 @@ export function applyCornerRounding(points, strengths) {
   return out;
 }
 
+/**
+ * Axis snapping for text / font letterforms. During tracing, a straight stem
+ * or crossbar comes out as a run of near-vertical / near-horizontal edges with
+ * a tiny wobble. This groups consecutive near-axis edges into runs and pins the
+ * shared vertices to the run's mean coordinate, so stems read as one crisp
+ * straight line while curved strokes (o, s, c) are left untouched.
+ *
+ * @param points  closed polygon
+ * @param tolDeg  angle tolerance in degrees (edges within this of an axis snap)
+ */
+export function axisSnap(points, tolDeg) {
+  const n = points.length;
+  if (n < 4 || tolDeg <= 0) return points;
+  const t = Math.tan(tolDeg * Math.PI / 180);
+  const out = points.map(p => [p[0], p[1]]);
+  const isV = new Uint8Array(n), isH = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = points[i], b = points[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const l = Math.hypot(dx, dy);
+    if (l < 1) continue;
+    if (Math.abs(dx) <= Math.abs(dy) * t) isV[i] = 1;
+    if (Math.abs(dy) <= Math.abs(dx) * t) isH[i] = 1;
+  }
+  snapAxisRuns(out, n, isV, 0);
+  snapAxisRuns(out, n, isH, 1);
+  return out;
+}
+
+function snapAxisRuns(out, n, mask, axis) {
+  let i = 0, guard = 0;
+  while (i < n && guard++ <= n) {
+    if (!mask[i]) { i++; continue; }
+    let j = i, count = 0, sum = 0;
+    while (count < n - 1 && mask[j % n]) {
+      sum += (out[j % n][axis] + out[(j + 1) % n][axis]) / 2;
+      j++; count++;
+    }
+    // ignore a run that would swallow the whole loop (degenerate)
+    if (count > 0 && count < n - 1) {
+      const mean = sum / count;
+      for (let k = i; k <= j; k++) out[k % n][axis] = mean;
+    }
+    i = j > i ? j + 1 : i + 1;
+  }
+}
+
 /** Remove vertices closer than `minDist` (path simplification / dedupe). */
 export function dedupe(points, minDist = 0.35) {
   if (points.length === 0) return points;
