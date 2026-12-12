@@ -106,7 +106,6 @@ export function buildRightPanel(container, settings, cb) {
     ${range('maxSide', 'Max working size (px)', 320, 2000, 20, settings.maxSide)}
     ${range('noiseReduction', 'Noise reduction', 0, 1, 0.01, settings.noiseReduction)}
     ${range('gapClose', 'Gap close (hole repair)', 0, 1, 0.01, settings.gapClose)}
-    <div class="hint">Higher working size = more detail but slower tracing. Runs in a Web Worker.</div>
   `));
 
   /* ---------- Export & validate ---------- */
@@ -153,16 +152,15 @@ function wire(container, settings, cb) {
   const $ = (sel) => container.querySelector(sel);
 
   // mode buttons
-  container.querySelectorAll('[data-mode]').forEach(btn => {
-    btn.onclick = () => {
-      cb('style', btn.dataset.mode, { requiresProcess: true, silent: true });
-    };
-  });
-  container.querySelectorAll('[data-partpreset]').forEach(btn => {
-    btn.onclick = () => cb('partPreset', btn.dataset.partpreset, { requiresProcess: true });
-  });
-  container.querySelectorAll('[data-corner]').forEach(btn => {
-    btn.onclick = () => cb('cornerMode', btn.dataset.corner, { requiresProcess: true });
+  // Delegate clicks from the panel so controls continue working after
+  // responsive panel re-parenting between the desktop and mobile layouts.
+  container.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-mode], button[data-partpreset], button[data-corner]');
+    if (!btn || !container.contains(btn)) return;
+    event.preventDefault();
+    if (btn.hasAttribute('data-mode')) cb('style', btn.dataset.mode, { requiresProcess: true, silent: true });
+    else if (btn.hasAttribute('data-partpreset')) cb('partPreset', btn.dataset.partpreset, { requiresProcess: true });
+    else cb('cornerMode', btn.dataset.corner, { requiresProcess: true });
   });
 
   const rangeKeys = ['targetParts', 'maxColors', 'minColors', 'minPathSize', 'maxPaths', 'detailThreshold',
@@ -173,15 +171,14 @@ function wire(container, settings, cb) {
     const el = $('#set-' + key);
     if (!el) continue;
     const out = $('#v-' + key);
-    el.addEventListener('input', () => {
+    const updateValue = (live) => {
       const val = parseFloat(el.value);
+      if (!Number.isFinite(val)) return;
       if (out) out.textContent = fmt(val, parseFloat(el.step));
-      cb(key, val, { live: true });
-    });
-    el.addEventListener('change', () => {
-      const val = parseFloat(el.value);
-      cb(key, val, { requiresProcess: true, silent: true });
-    });
+      cb(key, val, live ? { live: true } : { requiresProcess: true, silent: true });
+    };
+    el.addEventListener('input', () => updateValue(true));
+    el.addEventListener('change', () => updateValue(false));
   }
 
   ['autoDetectColors', 'backgroundRemoval', 'transparentBg', 'preserveGradients', 'outline']

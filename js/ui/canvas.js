@@ -116,22 +116,42 @@ export class CanvasEditor {
       this.svg.style.clipPath = clip;
       const handle = document.createElement('div');
       handle.className = 'compare-handle';
-      handle.style.left = `calc(${(mid * 100).toFixed(2)}% )`;
+      const placeHandle = (ratio) => {
+        const wrapRect = this.wrap.getBoundingClientRect();
+        const stageRect = this.stage.getBoundingClientRect();
+        const x = (stageRect.left - wrapRect.left) + stageRect.width * ratio;
+        handle.style.left = `${x}px`;
+      };
+      const applyRatio = (ratio) => {
+        const mr = Math.max(0.01, Math.min(0.99, ratio));
+        this.splitRatio = mr;
+        // Update the divider and both image clips in one synchronous frame.
+        placeHandle(mr);
+        this.srcImg.style.clipPath = `inset(0 ${(1 - mr) * 100}% 0 0)`;
+        this.svg.style.clipPath = `inset(0 0 0 ${mr * 100}%)`;
+      };
       const drag = (ev) => {
         const r = this.stage.getBoundingClientRect();
-        let mr = (ev.clientX - r.left) / r.width;
-        mr = Math.max(0.03, Math.min(0.97, mr));
-        this.splitRatio = mr;
-        handle.style.left = `${(mr * 100).toFixed(2)}%`;
-        this.srcImg.style.clipPath = `inset(0 ${((1 - mr) * 100).toFixed(2)}% 0 0)`;
-        this.svg.style.clipPath = `inset(0 0 0 ${(mr * 100).toFixed(2)}%)`;
+        if (!r.width) return;
+        applyRatio((ev.clientX - r.left) / r.width);
       };
       handle.addEventListener('pointerdown', (e) => {
-        e.preventDefault(); handle.setPointerCapture(e.pointerId);
-        const mv = (ev) => drag(ev);
-        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
-        window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+        e.preventDefault();
+        e.stopPropagation();
+        handle.setPointerCapture(e.pointerId);
+        drag(e);
       });
+      handle.addEventListener('pointermove', (e) => {
+        if (!handle.hasPointerCapture(e.pointerId)) return;
+        e.preventDefault();
+        drag(e);
+      });
+      const finish = (e) => {
+        if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+      };
+      handle.addEventListener('pointerup', finish);
+      handle.addEventListener('pointercancel', finish);
+      placeHandle(mid);
       this.wrap.appendChild(handle);
       const l1 = document.createElement('div'); l1.className = 'compare-label'; l1.textContent = 'ORIGINAL'; l1.style.left = '10px'; this.wrap.appendChild(l1);
       const l2 = document.createElement('div'); l2.className = 'compare-label'; l2.textContent = 'VECTOR'; l2.style.right = '10px'; this.wrap.appendChild(l2);
@@ -203,7 +223,15 @@ export class CanvasEditor {
   }
 
   _bindResize() {
-    const ro = new ResizeObserver(() => { this.applyTransform(); });
+    let lastW = 0, lastH = 0;
+    const ro = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect;
+      if (!box || !this.doc) return;
+      if (Math.abs(box.width - lastW) < 1 && Math.abs(box.height - lastH) < 1) return;
+      lastW = box.width; lastH = box.height;
+      // Re-fit on responsive viewport changes so artwork stays centered.
+      this.fit();
+    });
     ro.observe(this.stage);
   }
 }
