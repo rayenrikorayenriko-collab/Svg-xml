@@ -331,3 +331,83 @@ input[type="range"] { touch-action: pan-x; }
   .topbar { padding-top: 5px; padding-bottom: 5px; }
   .canvas-toolbar { top: 4px; }
 }
+
+/* ============================================================
+   Mobile viewport containment — corrective patch
+   Prevent intrinsic-width children from widening the app grid.
+   ============================================================ */
+@media (max-width: 900px) {
+  html, body {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+
+  #app {
+    display: grid;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) !important;
+    overflow: clip;
+    justify-self: stretch;
+  }
+
+  #app > *,
+  .panel,
+  .panel-center,
+  .panel-right,
+  .panel-right > .panel-scroll,
+  .panel-right .sec,
+  .panel-right .sec-body,
+  .canvas-wrap,
+  .canvas-stage {
+    box-sizing: border-box;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .panel-center,
+  .canvas-wrap,
+  .canvas-stage {
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .dropzone {
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    max-width: calc(100% - 16px) !important;
+    min-width: 0 !important;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  .dropzone > * { min-width: 0; max-width: 100%; }
+  .dropzone h2,
+  .dropzone p { max-width: 100%; overflow-wrap: anywhere; }
+  .dropzone .wide { max-width: 100%; white-space: normal; }
+
+  .topbar { min-width: 0; max-width: 100%; overflow: hidden; }
+  .topbar .brand { min-width: 0; }
+  .topbar #quality-seg { min-width: 0; max-width: 100%; }
+  .topbar #quality-seg button { min-width: 0; flex: 1 1 0; white-space: normal; }
+
+  .canvas-toolbar { min-width: 0; max-width: calc(100% - 12px) !important; }
+  .canvas-toolbar .seg { min-width: 0; max-width: 100%; }
+  .canvas-toolbar .seg button { min-width: 0; padding-inline: 7px; }
+
+  .mode-list,
+  .mode-btn,
+  .panel-right .chips,
+  .panel-right .field,
+  .panel-right .row { min-width: 0; max-width: 100%; }
+  .mode-btn { width: 100%; }
+  .mode-btn .col { min-width: 0; overflow-wrap: anywhere; }
+  .mode-btn .md { white-space: normal; overflow-wrap: anywhere; }
+
+  input, select, textarea { max-width: 100%; }
+  .panel-right input[type="range"] { width: 100%; max-width: 100%; }
+}
