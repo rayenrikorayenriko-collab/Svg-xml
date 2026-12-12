@@ -1,85 +1,344 @@
 /* ============================================================
-   Alight Motion compatibility preset + report.
-   Alight Motion imports SVG (and some XML). We optimise for its
-   importer: transparent bg, accurate viewBox, flat-ish structure,
-   separated elements, bounded complexity.
+   Alight Motion project exporter.
+
+   Emits a REAL Alight Motion scene document (.xml) that the app can
+   import as a project — not an Android drawable and not an SVG.
+
+   The schema below is the one Alight Motion 5.0.273 / 6.x actually
+   reads and writes (verified from device-exported projects and the
+   reverse-engineered decompile):
+
+     <scene ...>
+       <shape id startTime endTime fillType="color" mediaFillMode="fill">
+         <transform><location value="cx,cy,0"/></transform>
+         <fillColor value="#AARRGGBB"/>
+         <path d="M ... Z"/>                     <!-- single contour  -->
+         <path>                                   <!-- multi-contour  -->
+           <contour d="M ... Z"/>
+           <contour exclude="true" d="M ... Z"/>  <!-- a hole         -->
+         </path>
+       </shape>
+     </scene>
+
+   Imported vector geometry is stored relative to the scene centre and
+   the layer's location is set to the canvas centre, exactly like a
+   healthy Alight Motion export. Holes are cut with exclude="true"
+   instead of stitched bridges so the source curves stay untouched.
    ============================================================ */
-import { exportSVG } from './svg.js';
+import { closeAllPaths, parsePathD } from '../engine/quality.js';
 
 export const AM_PRESETS = {
   'am-optimized': {
     label: 'AM Optimized',
-    desc: 'Balanced: rounded coords, grouped by color, safe complexity for import.',
-    precision: 1, minify: false, groups: true, flattenHoles: false, maxNodesHint: 1200,
+    desc: 'Balanced: native contours + holes, rounded coords, safe for mobile editing.',
+    precision: 2,
   },
   'am-detailed': {
     label: 'AM Detailed',
-    desc: 'Keeps more curve detail; larger file, best fidelity.',
-    precision: 2, minify: false, groups: true, flattenHoles: false, maxNodesHint: 4000,
+    desc: 'Higher coordinate precision for the sharpest curves on import.',
+    precision: 3,
   },
   'am-lightweight': {
     label: 'AM Lightweight',
-    desc: 'Fewest nodes and smallest file for smooth editing on mobile.',
-    precision: 0, minify: true, groups: false, flattenHoles: false, maxNodesHint: 600,
+    desc: 'Fewest decimals — smallest file, smoothest scrub on low-end devices.',
+    precision: 1,
   },
 };
 
+const AM_APP = 'com.alightcreative.motion/5.0.273.1028425';
+const AM_VER = '1028425';
+const FF_VER = '106';
+
 /**
- * Produce an Alight-Motion-oriented SVG plus a compatibility report.
+ * Export a VectorForge document as an importable Alight Motion project.
+ * @returns {{ content:string, filename:string, mime:string, bytes:number,
+ *   report:Array, unsupported:string[], overall:string, preset:string,
+ *   stats:{shapes:number,contours:number,holes:number,skipped:number} }}
  */
 export function exportAlightMotion(doc, presetId = 'am-optimized', opts = {}) {
-  const P = AM_PRESETS[presetId] || AM_PRESETS['am-optimized'];
-  const profile = P.minify ? 'compact' : (P.precision <= 1 ? 'optimized' : 'editable');
-  const svg = exportSVG(doc, profile, { title: opts.title || 'VectorForge AM export' });
+  return exportAlightScene(doc, presetId, opts);
+}
 
-  // build compatibility report
+export function exportAlightScene(doc, presetId = 'am-optimized', opts = {}) {
+  const P = AM_PRESETS[presetId] || AM_PRESETS['am-optimized'];
+  const W = Math.max(1, Math.round(doc.width));
+  const H = Math.max(1, Math.round(doc.height));
+  const cx = W / 2, cy = H / 2;
+  const totalTime = Math.max(1, Math.round(Number(opts.duration) || 3000));
+  const fps = 30;
+  const modifiedTime = Number.isFinite(opts.modifiedTime) ? Math.round(opts.modifiedTime) : Date.now();
+  const title = xmlEscape(String(opts.title || 'VectorForge Project').slice(0, 120));
+  const bgcolor = doc.settings?.transparentBg === false ? '#FFFFFFFF' : '#00000000';
+
+  const stats = { shapes: 0, contours: 0, holes: 0, skipped: 0 };
+  const shapes = [];
+  let id = 1;
+
+  for (const layer of doc.layers) {
+    const hex = normalizeHex(layer.hex);
+    if (!hex) { stats.skipped += layer.parts.length; continue; }
+    for (const part of layer.parts) {
+      if (!part || part.visible === false) continue;
+      const built = buildPathBlock(part.d, cx, cy, P.precision);
+      if (!built) { stats.skipped++; continue; }
+      const label = xmlEscape(String(part.name || `Vector ${id}`).slice(0, 96));
+      const opacity = clamp01(part.opacity ?? 1);
+      shapes.push(buildShape({
+        id, label, fill: hexToArgb(hex), opacity, totalTime, precision: P.precision, built,
+      }));
+      stats.shapes++;
+      stats.contours += built.contours;
+      stats.holes += built.holes;
+      id++;
+    }
+  }
+
+  const lines = [];
+  lines.push('<?xml version="1.0" encoding="UTF-8" ?>');
+  lines.push('<!-- Generated by VECTORFORGE STUDIO — Alight Motion project (ffver 106). -->');
+  lines.push(
+    `<scene title="${title}" width="${W}" height="${H}"` +
+    ` exportWidth="${W}" exportHeight="${H}" precompose="dynamicResolution" bgcolor="${bgcolor}"` +
+    ` totalTime="${totalTime}" fps="${fps}" modifiedTime="${modifiedTime}"` +
+    ` amver="${AM_VER}" ffver="${FF_VER}" am="${AM_APP}" amplatform="android">`
+  );
+  lines.push(...shapes);
+  lines.push('</scene>');
+
+  const content = lines.join('\n');
+
   const report = [];
   const add = (label, status, detail) => report.push({ label, status, detail });
+  add('Project container', stats.shapes > 0 ? 'ok' : 'fail',
+    `<scene> with ${W}×${H}, ${totalTime} ms @ ${fps} fps, ffver ${FF_VER} — importable as a project.`);
+  add('Vector layers', stats.shapes > 0 ? 'ok' : 'warn',
+    `${stats.shapes} shape layer(s), ${stats.contours} contour(s), ${stats.holes} hole(s) via exclude="true".`);
+  add('Geometry form', 'ok', 'Imported <path>/<contour> blocks centred on the canvas; curves kept as-is.');
+  add('Colors', 'ok', 'Fills written as #AARRGGBB (Alight Motion native color form).');
+  if (stats.shapes > 400) add('Layer count', 'warn', `${stats.shapes} layers is heavy — Alight Motion may scrub slowly on mobile.`);
+  if (stats.skipped > 0) add('Skipped parts', 'warn', `${stats.skipped} part(s) skipped (empty or unsupported geometry).`);
+  add('Identifier allocation', 'ok', 'Ids are unique positive integers, ascending from 1.');
 
-  add('SVG import', 'ok', 'Alight Motion reads standard SVG paths; output uses only <svg>/<g>/<path>.');
-  add('Transparent background', doc.settings?.transparentBg ? 'ok' : 'warn',
-    doc.settings?.transparentBg ? 'No background rect emitted — transparency preserved.' : 'A flattened background may be present.');
-  add('viewBox accuracy', 'ok', `viewBox="0 0 ${Math.round(doc.width)} ${Math.round(doc.height)}" matches content box.`);
-  const complex = doc.stats.nodes > P.maxNodesHint;
-  add('Path complexity', complex ? 'warn' : 'ok',
-    `${doc.stats.nodes} curve nodes (recommended ≤ ${P.maxNodesHint} for ${P.label}).`);
-  add('Separated elements', doc.layers.length > 1 ? 'ok' : 'warn',
-    `${doc.layers.length} color groups, ${doc.stats.parts} parts → individually editable.`);
-  add('Aspect ratio', 'ok', `${doc.width}×${doc.height} preserved 1:1 from source compose.`);
-  add('Color rendering', 'ok', 'All fills are 6-digit HEX — no unsupported color spaces.');
-  if (!doc.settings?.transparentBg) add('Alpha', 'warn', 'Enable "Transparent background" for cleaner compositing in Alight Motion.');
-  if (doc.settings?.strokeWidth > 0) add('Strokes', 'warn', 'Strokes import as separate outlines in some AM versions — flatten if edges look doubled.');
-
-  // unsupported-feature advisory per target version
   const unsupported = [];
-  if (doc.settings?.preserveGradients) unsupported.push('Gradients: flattened to solids (Alight Motion SVG import does not render <linearGradient> reliably).');
-  if (P.minify) unsupported.push('Minified output: some older AM builds prefer whitespace — use AM Optimized if import fails.');
+  if (doc.settings?.preserveGradients) unsupported.push('Gradients are flattened to a solid fill (Alight <gradient> is not emitted by this build).');
+  if (doc.settings?.strokeWidth > 0) unsupported.push('Static strokes are baked into the fill geometry; no <path-stroke> is emitted.');
+  if (stats.skipped > 0) unsupported.push('Some parts could not be encoded as Alight contours.');
 
   const overall = report.some(r => r.status === 'fail') ? 'fail'
     : (report.some(r => r.status === 'warn') ? 'warn' : 'ok');
 
   return {
-    content: svg.content,
-    filename: `vectorforge-${presetId}.svg`,
-    mime: 'image/svg+xml',
-    bytes: svg.bytes,
+    content,
+    filename: 'vectorforge-alight-motion.xml',
+    mime: 'application/xml',
+    bytes: byteLen(content),
     report,
     unsupported,
     overall,
     preset: P.label,
+    stats,
   };
 }
 
+/* ---------- shape / path construction ---------- */
+
+function buildShape({ id, label, fill, opacity, totalTime, precision, built }) {
+  const out = [];
+  out.push(`  <shape id="${id}" label="${label}" startTime="0" endTime="${totalTime}" fillType="color" mediaFillMode="fill">`);
+  out.push('    <transform>');
+  out.push(`      <location value="${fmt(built.loc[0])},${fmt(built.loc[1])},0.000000" />`);
+  if (opacity < 1) out.push(`      <opacity value="${fmt6(opacity)}" />`);
+  out.push('    </transform>');
+  out.push(`    <fillColor value="${fill}" />`);
+  if (built.raw) {
+    out.push(`    <path d="${xmlEscape(built.raw)}" />`);
+  } else if (built.list.length === 1) {
+    out.push(`    <path d="${xmlEscape(built.list[0].d)}" />`);
+  } else {
+    out.push('    <path>');
+    for (const c of built.list) {
+      const ex = c.exclude ? ' exclude="true"' : '';
+      out.push(`      <contour${ex} d="${xmlEscape(c.d)}" />`);
+    }
+    out.push('    </path>');
+  }
+  out.push('  </shape>');
+  return out.join('\n');
+}
+
+/**
+ * Turn a part's compound path into an Alight path block.
+ * Returns { loc:[x,y], list:[{d,exclude}] } for supported geometry, or
+ * { loc:[0,0], raw } as a safe fallback that keeps absolute coordinates.
+ */
+function buildPathBlock(d, cx, cy, precision) {
+  if (!d || !String(d).trim()) return null;
+  const closed = closeAllPaths(d);
+  const subs = parsePathD(closed).filter(s => s.length);
+  if (!subs.length) return null;
+
+  const contours = [];
+  for (const sub of subs) {
+    const c = toContour(sub, cx, cy, precision);
+    if (!c) return { loc: [0, 0], raw: closed.trim() }; // unsupported command → keep coords absolute
+    contours.push(c);
+  }
+  if (!contours.length) return null;
+
+  markExclusions(contours);
+  const list = contours.map(c => ({ d: c.d, exclude: !!c.exclude }));
+  return {
+    loc: [cx, cy],
+    list,
+    contours: list.length,
+    holes: list.filter(c => c.exclude).length,
+  };
+}
+
+/** Parse one subpath (M/L/C/Z, absolute) → translated d, polygon, bbox, area. */
+function toContour(sub, cx, cy, precision) {
+  let x = 0, y = 0, sx = 0, sy = 0;
+  let started = false;
+  const poly = [];
+  const segs = [];
+  const f = (v) => num(v, precision);
+
+  for (const { cmd, args } of sub) {
+    const C = cmd.toUpperCase();
+    if (cmd !== C) return null; // relative commands are not produced by the engine
+    if (C === 'M') {
+      x = args[0]; y = args[1]; sx = x; sy = y; started = true;
+      poly.push([x, y]);
+      segs.push(`M ${f(x - cx)} ${f(y - cy)}`);
+    } else if (C === 'L') {
+      if (!started) return null;
+      x = args[0]; y = args[1];
+      poly.push([x, y]);
+      segs.push(`L ${f(x - cx)} ${f(y - cy)}`);
+    } else if (C === 'C') {
+      if (!started) return null;
+      const [x1, y1, x2, y2, x3, y3] = args;
+      sampleCubic(poly, x, y, x1, y1, x2, y2, x3, y3);
+      x = x3; y = y3;
+      segs.push(`C ${f(x1 - cx)} ${f(y1 - cy)} ${f(x2 - cx)} ${f(y2 - cy)} ${f(x3 - cx)} ${f(y3 - cy)}`);
+    } else if (C === 'Z') {
+      if (!started) return null;
+      x = sx; y = sy;
+      segs.push('Z');
+    } else {
+      return null; // H/V/S/Q/T/A — not emitted by engine; fall back
+    }
+  }
+  if (!started || poly.length < 3) return null;
+
+  const bbox = bounds(poly);
+  const area = signedArea(poly);
+  return { d: segs.join(' '), poly, bbox, area };
+}
+
+function markExclusions(contours) {
+  const n = contours.length;
+  const parent = new Array(n).fill(-1);
+  for (let i = 0; i < n; i++) {
+    let best = -1, bestArea = Infinity;
+    for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      if (!strictlyContains(contours[j].bbox, contours[i].bbox)) continue;
+      if (!contours[i].poly.every(p => pointInPoly(contours[j].poly, p))) continue;
+      const a = Math.abs(contours[j].area);
+      if (a < bestArea) { bestArea = a; best = j; }
+    }
+    parent[i] = best;
+  }
+  for (let i = 0; i < n; i++) {
+    let depth = 0, k = i, guard = 0;
+    while (parent[k] !== -1 && guard++ < n) { depth++; k = parent[k]; }
+    contours[i].exclude = depth % 2 === 1; // even-odd → odd depth is a hole
+  }
+}
+
+/* ---------- geometry helpers ---------- */
+
+const CUBIC_STEPS = 12;
+function sampleCubic(out, x0, y0, x1, y1, x2, y2, x3, y3) {
+  for (let i = 1; i <= CUBIC_STEPS; i++) {
+    const t = i / CUBIC_STEPS, u = 1 - t;
+    out.push([
+      u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+      u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3,
+    ]);
+  }
+}
+
+function bounds(poly) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of poly) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
+  return { x0, y0, x1, y1 };
+}
+
+function signedArea(poly) {
+  let a = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    a += (poly[j][0] * poly[i][1]) - (poly[i][0] * poly[j][1]);
+  }
+  return a / 2;
+}
+
+const EPS = 1e-6;
+function strictlyContains(a, b) {
+  return b.x0 > a.x0 + EPS && b.x1 < a.x1 - EPS && b.y0 > a.y0 + EPS && b.y1 < a.y1 - EPS;
+}
+
+function pointInPoly(poly, p) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) &&
+      p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+
+/* ---------- formatting / color helpers ---------- */
+
+function num(v, precision) {
+  if (!Number.isFinite(v)) return 0;
+  const r = Number(v.toFixed(precision));
+  return r;
+}
+function fmt(v) { return Number.isFinite(v) ? v.toFixed(6) : '0.000000'; }
+function fmt6(v) { return num(v, 6); }
+function clamp01(v) { const n = Number(v); return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1; }
+
+function normalizeHex(hex) {
+  if (typeof hex !== 'string') return null;
+  const m = hex.trim().match(/^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/);
+  return m ? m[1].toUpperCase() : null;
+}
+/** #AARRGGBB from a 6-digit (#RRGGBB) or 8-digit (#RRGGBBAA) hex. */
+function hexToArgb(hex) {
+  const h = normalizeHex(hex);
+  if (!h) return '#FF000000';
+  if (h.length === 8) return '#' + h.slice(6, 8) + h.slice(0, 6); // RRGGBBAA → AARRGGBB
+  return '#FF' + h;
+}
+function xmlEscape(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+export function byteLen(s) { return new TextEncoder().encode(s).length; }
+
+/* ---------- report text ---------- */
+
 export function amReportText(am) {
   const L = [];
-  L.push(`Alight Motion compatibility report — ${am.preset}`);
+  L.push(`Alight Motion project report — ${am.preset}`);
   L.push(`Overall: ${am.overall.toUpperCase()}`);
   L.push('');
   am.report.forEach(r => L.push(`[${r.status.toUpperCase()}] ${r.label} — ${r.detail}`));
   if (am.unsupported.length) {
     L.push('');
     L.push('Advisories:');
-    am.unsupported.forEach(u => L.push(` - ${u}`));
+    am.unsupported.forEach(u => L.push(' - ' + u));
   }
   return L.join('\n');
 }
