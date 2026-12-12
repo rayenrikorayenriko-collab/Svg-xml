@@ -732,3 +732,147 @@ html, body { min-width: 0; max-width: 100%; }
   pre.code, .code { width: 100%; max-width: 100%; max-height: 30dvh; white-space: pre-wrap !important; overflow-wrap: anywhere; word-break: break-word; overflow-x: hidden; }
 }
 @media (max-width: 420px) { .panel-center { max-height: 100vw; } .modal-head h3 { font-size: 13px; } .modal-body { padding: 9px; } #exp-tabs button { font-size: 9px; } .exp-grid { gap: 5px; } }
+
+
+/* ============================================================
+   Final mobile layout: document scrolling + contained export dialog
+   This is the authoritative mobile override; keep above older rules.
+   ============================================================ */
+@media (max-width: 900px) {
+  html, body {
+    width: 100%; max-width: 100%; min-width: 0;
+    height: auto !important; min-height: 100%;
+    overflow-x: hidden !important; overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: auto;
+  }
+  body { position: relative; }
+  #app {
+    display: grid !important;
+    width: 100%; max-width: 100%; min-width: 0;
+    height: auto !important; min-height: 100dvh;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto auto auto auto !important;
+    grid-template-areas: "top" "center" "right" "bottom" !important;
+    align-content: start;
+    overflow: visible !important;
+  }
+  .topbar {
+    position: relative; width: 100%; min-width: 0; max-width: 100%;
+    height: auto; min-height: 0; overflow: visible !important;
+    display: flex; flex-wrap: wrap; align-content: center;
+    gap: 7px; padding: 9px 10px 12px;
+  }
+  /* The brand mark/name is intentionally removed; keep all functional controls. */
+  .topbar .brand { display: none !important; }
+  .topbar .spacer, .topbar > .divider { display: none !important; }
+  .topbar #quality-seg {
+    order: -1; display: flex; flex: 1 1 100%; width: 100%; max-width: none;
+    min-width: 0;
+  }
+  .topbar #quality-seg button { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 7px 6px; font-size: 12px; white-space: normal; }
+  .topbar > .btn { flex: 1 1 26%; min-width: 0; min-height: 40px; height: 40px; padding: 0 7px; font-size: 12px; }
+  .topbar #btn-undo, .topbar #btn-redo, .topbar #btn-reset { flex: 1 1 26%; }
+  .topbar #btn-reprocess, .topbar #btn-export, .topbar #btn-upload { flex: 1 1 29%; }
+  .panel-left { display: none !important; }
+  .panel-center {
+    position: relative; display: block; width: 100%; height: auto !important;
+    min-height: 0 !important; max-height: none !important;
+    aspect-ratio: 1 / 1; overflow: hidden;
+  }
+  .canvas-wrap, .canvas-stage { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .canvas-stage { touch-action: none; }
+  .canvas-toolbar {
+    top: 7px; left: 7px; right: 7px; width: auto; max-width: none !important;
+    display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; padding: 5px;
+  }
+  .canvas-toolbar .btn { min-height: 34px; height: 34px; padding: 0 7px; font-size: 11px; }
+  .canvas-toolbar .btn.icon { width: 34px; }
+  .canvas-toolbar.right { top: auto; bottom: 7px; left: 7px; right: 7px; }
+  .canvas-toolbar .seg { min-width: 0; max-width: 100%; }
+  .canvas-toolbar .seg button { min-height: 32px; padding: 0 8px; font-size: 11px; }
+  .dropzone { inset: 48px 8px; padding: 12px; gap: 9px; overflow: auto; }
+  .panel-right {
+    display: flex !important; width: 100%; height: auto !important;
+    min-height: 0 !important; max-height: none !important;
+    overflow: visible !important; border: 0; border-top: 1px solid var(--line);
+  }
+  .panel-right .panel-scroll, #right-scroll {
+    display: flex; flex: 0 0 auto; flex-direction: column;
+    width: 100%; height: auto !important; min-height: 0 !important;
+    max-height: none !important; overflow: visible !important;
+    padding: 0 0 max(24px, env(safe-area-inset-bottom));
+    -webkit-overflow-scrolling: auto;
+  }
+  .panel-right .sec { width: 100%; min-width: 0; }
+  .panel-right .sec-head { min-height: 48px; padding: 12px 14px; }
+  .panel-right .sec-body { padding: 12px 14px 16px; gap: 12px; }
+  .panel-right .row { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+  .panel-right .row > * { min-width: 0; }
+  .panel-right input[type="range"] { display: block; width: 100%; min-height: 40px; height: 40px; padding: 9px 0; touch-action: pan-x; }
+  .panel-right select, .panel-right input[type="text"] { min-height: 40px; height: 40px; max-width: 100%; font-size: 14px; }
+  .panel-right .chip, .panel-right .mode-btn, .panel-right .check { min-height: 40px; }
+  .statusbar {
+    display: flex; flex-wrap: wrap; width: 100%; height: auto !important;
+    max-height: none !important; min-height: 0; overflow: visible !important;
+    padding: 5px 6px; gap: 3px;
+  }
+  .statusbar .cell { height: auto; min-height: 28px; padding: 4px 6px; font-size: 9px; border: 0; }
+  .statusbar .grow-cell { flex: 1 1 100%; min-width: 0; }
+  .progress-track { width: min(150px, 40vw); }
+
+  /* Modal scrolls internally; header/footer stay visible while content scrolls. */
+  .modal-backdrop {
+    position: fixed !important; inset: 0 !important; z-index: var(--z-pop);
+    display: flex !important; align-items: center !important; justify-content: center !important;
+    width: 100%; height: 100%; height: 100dvh;
+    padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
+    overflow-x: hidden !important; overflow-y: auto !important;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
+  .modal {
+    display: flex !important; flex-direction: column !important;
+    width: min(760px, 100%) !important; max-width: 100% !important;
+    height: auto !important; max-height: calc(100dvh - max(16px, env(safe-area-inset-top) + env(safe-area-inset-bottom))) !important;
+    min-height: 0 !important; margin: auto; overflow: hidden !important;
+  }
+  .modal-head { flex: 0 0 auto; min-width: 0; padding: 10px 12px; }
+  .modal-head h3 { min-width: 0; font-size: 13px; }
+  .modal-body {
+    display: block; flex: 1 1 auto; min-width: 0; min-height: 0;
+    width: 100%; padding: 10px 11px;
+    overflow-x: hidden !important; overflow-y: auto !important;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
+  .modal-foot {
+    display: flex; flex: 0 0 auto; flex-wrap: wrap;
+    gap: 6px; padding: 8px 10px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .modal-foot .btn { flex: 1 1 28%; min-width: 0; min-height: 38px; padding: 0 7px; font-size: 11px; }
+  #exp-panel, #exp-tabs { width: 100%; max-width: 100%; min-width: 0; }
+  #exp-tabs { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; margin-bottom: 9px !important; }
+  #exp-tabs button { min-width: 0; padding: 7px 2px; font-size: clamp(9px, 2.5vw, 11px); white-space: normal; }
+  .exp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .exp-card { min-width: 0; padding: 8px; overflow-wrap: anywhere; }
+  .exp-card .ec-t { font-size: 11px; }
+  .exp-card .ec-d { font-size: 9.5px; }
+  .modal-body .row { flex-wrap: wrap; min-width: 0; }
+  pre.code, .code {
+    display: block; width: 100%; max-width: 100%; min-width: 0;
+    max-height: min(34dvh, 260px); overflow: auto !important;
+    white-space: pre; overflow-wrap: normal; word-break: normal;
+    -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y;
+  }
+  .checklist .ck { align-items: flex-start; flex-wrap: wrap; }
+  .checklist .ck .cd { margin-left: 22px; }
+}
+@media (max-width: 420px) {
+  .topbar { gap: 5px; padding-inline: 8px; }
+  .topbar > .btn { font-size: 11px; }
+  .panel-right .sec-body { padding-inline: 12px; }
+  .modal-backdrop { padding-inline: 6px; }
+  .modal-body { padding: 8px; }
+  #exp-tabs button { font-size: 9px; }
+  .modal-foot .btn { font-size: 10px; }
+}
