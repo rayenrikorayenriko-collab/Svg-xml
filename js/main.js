@@ -78,7 +78,7 @@ const palettePanel = new PalettePanel({
 
 /* ---------------- boot ---------------- */
 function boot() {
-  // Explicit button types prevent accidental form submissions on mobile browsers.
+  // Prevent mobile taps from accidentally submitting or navigating forms.
   document.querySelectorAll('button').forEach((button) => { button.type = 'button'; });
   const buttonTypeObserver = new MutationObserver((records) => {
     for (const record of records) for (const node of record.addedNodes) {
@@ -90,24 +90,27 @@ function boot() {
   buttonTypeObserver.observe(document.body, { childList: true, subtree: true });
 
   buildRightPanel(els.rightScroll, state.settings, onSettingChange);
-  // On phones the left rail is hidden; append its sections to the settings
-  // scroller so Layers, Palette and Source remain accessible.
+  // On narrow screens move the desktop left sections into the settings scroller.
   const leftPanelScroll = document.querySelector('.panel-left .panel-scroll');
   const mobilePanelQuery = window.matchMedia('(max-width: 900px)');
   const syncMobilePanels = () => {
     if (!leftPanelScroll) return;
     if (mobilePanelQuery.matches) {
       [...leftPanelScroll.querySelectorAll(':scope > .sec')].forEach((section) => {
-        section.dataset.mobileLeft = 'true'; els.rightScroll.appendChild(section);
+        section.dataset.mobileLeft = 'true';
+        els.rightScroll.appendChild(section);
       });
     } else {
-      [...els.rightScroll.querySelectorAll(':scope > .sec[data-mobile-left]')].forEach((section) => leftPanelScroll.appendChild(section));
+      [...els.rightScroll.querySelectorAll(':scope > .sec[data-mobile-left]')].forEach((section) => {
+        leftPanelScroll.appendChild(section);
+        delete section.dataset.mobileLeft;
+      });
     }
   };
   syncMobilePanels();
   mobilePanelQuery.addEventListener?.('change', syncMobilePanels);
-  els.st.engine.textContent = engine.usingWorker ? 'Web Worker' : 'Main thread';
-  els.st.engine.style.color = engine.usingWorker ? 'var(--ok)' : 'var(--warn)';
+  els.st.engine.textContent = '';
+  els.st.engine.style.display = 'none';
   wireTopbar();
   syncTopbarControls();
   wireCanvasToolbar();
@@ -265,9 +268,7 @@ function onSettingChange(key, value, meta = {}) {
     return;
   }
 
-  if (key === 'cornerSmoothing') state.settings.cornerMode = 'custom';
   state.settings[key] = value;
-  if (key === 'cornerSmoothing') syncRightPanel(els.rightScroll, state.settings);
 
   // Part preset expands to concrete numbers
   if (key === 'partPreset' && value !== 'custom' && PART_PRESETS[value]) {
