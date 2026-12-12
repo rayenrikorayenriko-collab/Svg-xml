@@ -1,0 +1,77 @@
+/* ============================================================
+   VECTORFORGE STUDIO — Design Tokens
+   "Dark Comic Vector Studio"
+   ============================================================ */
+
+:root {
+  /* ---- Surface scale ---- */
+  --bg:            #111111;
+  --bg-2:          #191919;
+  --surface:       #222222;
+  --surface-2:     #2a2a2a;
+  --surface-3:     #333333;
+  --line:          #3a3a3a;
+  --line-soft:     #2c2c2c;
+
+  /* ---- Accents ---- */
+  --red:           #E53935;
+  --red-dark:      #B71C1C;
+  --red-soft:      rgba(229, 57, 53, 0.14);
+  --yellow:        #F2C14E;
+  --yellow-soft:   rgba(242, 193, 78, 0.14);
+
+  /* ---- Text ---- */
+  --text:          #F5F5F5;
+  --text-2:        #A7A7A7;
+  --text-3:        #6f6f6f;
+
+  /* ---- Status ---- */
+  --ok:            #4CAF7D;
+  --warn:          #F2C14E;
+  --err:           #E5533D;
+  --info:          #5B9BD5;
+
+  /* ---- Geometry ---- */
+  --r-xs: 2px;
+  --r-sm: 4px;
+  --r-md: 7px;
+  --r-lg: 12px;
+  --r-pill: 999px;
+
+  --bw: 1px;                 /* border width */
+  --panel-pad: 14px;
+  --gap: 10px;
+
+  /* ---- Type ---- */
+  --font-display: "Archivo Black", "Arial Black", system-ui, sans-serif;
+  --font-head:    "Bebas Neue", "Archivo Black", system-ui, sans-serif;
+  --font-body:    "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono:    "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
+
+  /* ---- Motion ---- */
+  --ease: cubic-bezier(.22, .61, .36, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --t-fast: 120ms;
+  --t: 200ms;
+  --t-slow: 320ms;
+
+  /* ---- Shadows ---- */
+  --sh-1: 0 1px 0 rgba(0,0,0,.5);
+  --sh-2: 0 6px 18px rgba(0,0,0,.38);
+  --sh-pop: 0 14px 38px rgba(0,0,0,.5);
+
+  /* ---- Halftone texture (subtle) ---- */
+  --halftone:
+    radial-gradient(rgba(255,255,255,.028) 1px, transparent 1.4px) 0 0 / 6px 6px;
+
+  --z-canvas: 1;
+  --z-panel: 20;
+  --z-pop: 60;
+  --z-toast: 90;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 0ms; --t: 0ms; --t-slow: 0ms;
+  }
+}
