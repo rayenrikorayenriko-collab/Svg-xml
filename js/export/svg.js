@@ -53,7 +53,7 @@ export function exportSVG(doc, profileId = 'svg-1.1', opts = {}) {
 
   let header = `<svg xmlns="http://www.w3.org/2000/svg"`;
   header += ` xmlns:xlink="http://www.w3.org/1999/xlink"`;
-  header += ` viewBox="0 0 ${round(width, P.precision)} ${round(height, P.precision)}"`;
+  header += ` viewBox="0 0 ${round(width, P.precision)} ${round(height, P.precision)}" preserveAspectRatio="xMidYMid meet"`;
   header += ` width="${round(width, P.precision)}" height="${round(height, P.precision)}"`;
   if (meta && opts.title) header += ` role="img" aria-label="${esc(opts.title)}"`;
   header += '>';
