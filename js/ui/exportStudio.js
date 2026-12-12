@@ -112,7 +112,7 @@ export function openExportStudio(doc, opts = {}) {
             ${out.report.map(r => `<div class="rep-row ${r.status}"><span class="dot"></span><div><span class="rl">${escapeHtml(r.label)}</span> — <span class="rd">${escapeHtml(r.detail)}</span></div></div>`).join('')}
           </div>
           ${out.unsupported.length ? `<div class="warnbox" style="margin-top:10px">${icon('warn', 15)}<div>${out.unsupported.map(escapeHtml).join('<br>')}</div></div>` : ''}
-          <div class="hint" style="margin-top:8px">The exported .svg is a standard SVG document for Alight Motion's SVG import — it is not an Android XML drawable.</div>`;
+          <div class="hint" style="margin-top:8px">This is a native Alight Motion project XML (.xml). Import it in Alight Motion via Project → Import; vector shapes use native path/contour elements centred on the canvas.</div>`;
         panel.querySelectorAll('[data-am]').forEach(b => b.onclick = () => { state.am = b.dataset.am; render(); });
         modal.querySelector('[data-act="download"]').onclick = () => download(out.filename, out.content, out.mime);
         modal.querySelector('[data-act="copy"]').onclick = () => copy(out.content);
