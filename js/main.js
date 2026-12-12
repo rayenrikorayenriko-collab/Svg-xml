@@ -111,8 +111,10 @@ function boot() {
   };
   syncMobilePanels();
   mobilePanelQuery.addEventListener?.('change', syncMobilePanels);
-  els.st.engine.textContent = engine.usingWorker ? 'Web Worker' : 'Main thread';
-  els.st.engine.style.color = engine.usingWorker ? 'var(--ok)' : 'var(--warn)';
+  if (els.st.engine) {
+    els.st.engine.textContent = engine.usingWorker ? 'Web Worker' : 'Main thread';
+    els.st.engine.style.color = engine.usingWorker ? 'var(--ok)' : 'var(--warn)';
+  }
   wireTopbar();
   wireCanvasToolbar();
   wireLayerButtons();
