@@ -217,7 +217,11 @@ export class CanvasEditor {
   }
 
   _bindResize() {
-    const ro = new ResizeObserver(() => { this.applyTransform(); });
+    const ro = new ResizeObserver(() => {
+      // Re-fit and re-center the artwork whenever the preview viewport changes.
+      if (this.doc) this.fit();
+      else this.applyTransform();
+    });
     ro.observe(this.stage);
   }
 }

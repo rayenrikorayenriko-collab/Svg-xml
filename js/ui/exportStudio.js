@@ -31,7 +31,7 @@ export function openExportStudio(doc, opts = {}) {
     title: 'Export Studio',
     bodyHTML: body,
     footerHTML: footer,
-    width: '760px',
+    width: 'min(760px, calc(100vw - 24px))',
     onMount: (modal, close) => {
       const panel = modal.querySelector('#exp-panel');
       const tabs = modal.querySelector('#exp-tabs');
